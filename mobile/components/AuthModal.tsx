@@ -13,12 +13,28 @@ import { Mail, Lock, User, ShieldCheck, CheckCircle2, Eye, EyeOff } from 'lucide
 import * as Haptics from 'expo-haptics';
 import { useRouter } from 'expo-router';
 import BottomSheet from './ui/BottomSheet';
+import AuthLoadingOverlay from './AuthLoadingOverlay';
 import { useAuthStore } from '../store/authStore';
 import { useAppStore, UserProfile } from '../lib/store';
+import { loginRevenueCat } from '../lib/revenuecat';
 import { QuizData } from '../lib/growth-calc';
 import { useWaterStore } from '../store/waterStore';
 import { supabase, isSupabaseConfigured } from '../lib/supabase';
 import { colors } from '../lib/theme';
+
+const withTimeout = <T,>(promise: Promise<T>, ms: number, label: string): Promise<T> =>
+  new Promise<T>((resolve, reject) => {
+    const timer = setTimeout(() => reject(new Error(`${label} timed out`)), ms);
+    promise
+      .then((val) => {
+        clearTimeout(timer);
+        resolve(val);
+      })
+      .catch((err) => {
+        clearTimeout(timer);
+        reject(err);
+      });
+  });
 
 interface AuthModalProps {
   visible: boolean;
@@ -37,7 +53,6 @@ export default function AuthModal({
 }: AuthModalProps) {
   const router = useRouter();
   const setUser = useAppStore((state) => state.setUser);
-  const setPremium = useAppStore((state) => state.setPremium);
 
   const { signInWithEmail, signUpWithEmail, isLoading, error, clearError } = useAuthStore();
 
@@ -48,6 +63,8 @@ export default function AuthModal({
   const [showPassword, setShowPassword] = useState(false);
   const [localError, setLocalError] = useState<string | null>(null);
   const [successMessage, setSuccessMessage] = useState<string | null>(null);
+  const [isInitializingSession, setIsInitializingSession] = useState(false);
+  const [initStatusText, setInitStatusText] = useState('Verifying your Tallgrame account...');
 
   const handleSubmit = async () => {
     setLocalError(null);
@@ -63,55 +80,55 @@ export default function AuthModal({
     }
 
     Haptics.selectionAsync().catch(() => {});
+    setIsInitializingSession(true);
+    setInitStatusText(mode === 'signup' ? 'Creating your Tallgrame account...' : 'Authenticating your Tallgrame account...');
 
-    if (mode === 'signup') {
-      const res = await signUpWithEmail(email, password, name);
-      if (!res.success) {
-        setLocalError(res.error || 'Sign up failed.');
-        return;
+    try {
+      if (mode === 'signup') {
+        const res = await withTimeout(signUpWithEmail(email, password, name), 12000, 'Sign up');
+        if (!res.success) {
+          setLocalError(res.error || 'Sign up failed.');
+          setIsInitializingSession(false);
+          return;
+        }
+      } else {
+        const res = await withTimeout(signInWithEmail(email, password), 12000, 'Sign in');
+        if (!res.success) {
+          setLocalError(res.error || 'Sign in failed.');
+          setIsInitializingSession(false);
+          return;
+        }
       }
-    } else {
-      const res = await signInWithEmail(email, password);
-      if (!res.success) {
-        setLocalError(res.error || 'Sign in failed.');
-        return;
-      }
-    }
 
-    const authUser = useAuthStore.getState().user;
-    const userId = authUser?.id || `user-${Date.now()}`;
-    const displayName = name || authUser?.user_metadata?.display_name || email.split('@')[0];
+      const authUser = useAuthStore.getState().user;
+      const userId = authUser?.id || `user-${Date.now()}`;
+      const displayName = name || authUser?.user_metadata?.display_name || email.split('@')[0];
 
-    let isUserPremium = false;
-    let userTier = 'Free';
-    let userPlanId = 'plan_free';
+      // Cleanly isolate local state before loading the signed-in account's verified backend state
+      useAppStore.getState().resetAccountData(mode === 'signup');
+      useWaterStore.getState().resetWaterData();
 
-    // Cleanly isolate state: reset prior account data before logging in
-    useAppStore.getState().resetAccountData(mode === 'signup');
-    useWaterStore.getState().resetWaterData();
+      setInitStatusText('Loading your profile & height data...');
+      if (isSupabaseConfigured() && authUser?.id) {
+        try {
+          const { data: profileRow } = await withTimeout(
+            supabase
+              .from('profiles')
+              .select('*')
+              .or(`user_id.eq.${authUser.id},id.eq.${authUser.id}`)
+              .maybeSingle() as unknown as Promise<{ data: any }>,
+            8000,
+            'Profile lookup'
+          );
 
-    if (isSupabaseConfigured() && authUser?.id) {
-      try {
-        const { data: profile } = await supabase
-          .from('profiles')
-          .select('*')
-          .or(`user_id.eq.${authUser.id},id.eq.${authUser.id}`)
-          .maybeSingle();
-
-        if (profile) {
-          isUserPremium = Boolean(profile.is_premium);
-          userTier = profile.subscription_tier || (isUserPremium ? 'Pro Monthly' : 'Free');
-          userPlanId = profile.active_plan_id || (isUserPremium ? 'plan_pro_monthly' : 'plan_free');
-
-          // Restore stature and biometrics so Current Stature is never 'Not Set' on relogin
-          if (profile.current_height) {
+          if (profileRow?.current_height) {
             const restoredQuiz: QuizData = {
-              gender: (profile.gender?.toLowerCase() as 'male' | 'female') || 'male',
-              age: profile.age || 17,
-              currentHeight: Number(profile.current_height),
-              fatherHeight: Number(profile.father_height || 178),
-              motherHeight: Number(profile.mother_height || 164),
-              dreamHeight: Number(profile.predicted_height || 182),
+              gender: (profileRow.gender?.toLowerCase() as 'male' | 'female') || 'male',
+              age: profileRow.age || 17,
+              currentHeight: Number(profileRow.current_height),
+              fatherHeight: Number(profileRow.father_height || 178),
+              motherHeight: Number(profileRow.mother_height || 164),
+              dreamHeight: Number(profileRow.predicted_height || 182),
               sittingHours: '6-8 hours/day',
               sleepHours: '7-8 hours/night',
               activityLevel: 'Moderate',
@@ -120,38 +137,48 @@ export default function AuthModal({
             };
             useAppStore.getState().setQuizData(restoredQuiz);
           }
+        } catch (err) {
+          console.warn('Failed to load profile in AuthModal:', err);
         }
-      } catch (err) {
-        console.warn('Failed to load profile in AuthModal:', err);
       }
+
+      const profile: UserProfile = {
+        id: userId,
+        name: displayName,
+        email,
+        provider: 'email',
+        isLoggedIn: true,
+      };
+      setUser(profile);
+
+      setInitStatusText('Syncing membership & daily routines...');
+      if (authUser?.id) {
+        await withTimeout(loginRevenueCat(userId), 6000, 'RevenueCat bind').catch(() => {});
+        await withTimeout(
+          useAppStore.getState().hydrateUserData(userId),
+          12000,
+          'Data hydration'
+        ).catch((err) => {
+          console.warn('AuthModal hydrateUserData warning:', err);
+        });
+      }
+
+      setSuccessMessage(mode === 'signup' ? 'Account created successfully!' : 'Signed in successfully!');
+      Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success).catch(() => {});
+
+      setTimeout(() => {
+        setIsInitializingSession(false);
+        setSuccessMessage(null);
+        onClose();
+        onSuccess?.();
+        if (onSuccessRedirect) {
+          router.replace(onSuccessRedirect as any);
+        }
+      }, 450);
+    } catch (err: any) {
+      setIsInitializingSession(false);
+      setLocalError(err?.message || 'Unable to sign in right now. Please try again.');
     }
-
-    const profile: UserProfile = {
-      id: userId,
-      name: displayName,
-      email,
-      provider: 'email',
-      isLoggedIn: true,
-    };
-
-    setUser(profile);
-    useAppStore.getState().setPremium(isUserPremium);
-    useAppStore.getState().setSubscriptionTier(userTier);
-    useAppStore.getState().setActivePlanId(userPlanId);
-
-    // Hydrate user logs (sleep, stretches, meals, badges, todos) from database
-    await useAppStore.getState().hydrateUserData(userId);
-    setSuccessMessage(mode === 'signup' ? 'Account created successfully!' : 'Signed in successfully!');
-    Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success).catch(() => {});
-
-    setTimeout(() => {
-      setSuccessMessage(null);
-      onClose();
-      onSuccess?.();
-      if (onSuccessRedirect) {
-        router.replace(onSuccessRedirect as any);
-      }
-    }, 800);
   };
 
   const displayedError = localError || error;
@@ -274,11 +301,11 @@ export default function AuthModal({
         {/* Submit Button */}
         <TouchableOpacity
           onPress={handleSubmit}
-          disabled={isLoading}
-          style={[styles.submitButton, isLoading && styles.submitButtonDisabled]}
+          disabled={isLoading || isInitializingSession}
+          style={[styles.submitButton, (isLoading || isInitializingSession) && styles.submitButtonDisabled]}
           activeOpacity={0.8}
         >
-          {isLoading ? (
+          {isLoading || isInitializingSession ? (
             <ActivityIndicator size="small" color="#FFFFFF" />
           ) : (
             <Text style={styles.submitButtonText}>
@@ -286,6 +313,8 @@ export default function AuthModal({
             </Text>
           )}
         </TouchableOpacity>
+
+        <AuthLoadingOverlay visible={isInitializingSession} subtitle={initStatusText} />
 
         {/* Forgot password link for sign in */}
         {mode === 'signin' && (

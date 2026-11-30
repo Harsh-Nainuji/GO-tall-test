@@ -36,6 +36,7 @@ import GlassBackgroundCanvas from '../components/GlassBackgroundCanvas';
 import {
   getRevenueCatOfferings,
   purchaseRevenueCatPackage,
+  loginRevenueCat,
   PRODUCT_IDS,
   DEFAULT_PLAN_FEATURES,
 } from '../lib/revenuecat';
@@ -132,9 +133,11 @@ export default function MembershipScreen() {
   const user = useAppStore((state) => state.user);
   const isPremium = useAppStore((state) => state.isPremium);
   const subscriptionTier = useAppStore((state) => state.subscriptionTier) || (isPremium ? 'Pro Annual' : 'Free');
+  const subscriptionSyncStatus = useAppStore((state) => state.subscriptionSyncStatus);
   const liveCatalogPlans = useAppStore((state) => state.liveCatalogPlans);
-  const setPremium = useAppStore((state) => state.setPremium);
-  const setSubscriptionTier = useAppStore((state) => state.setSubscriptionTier);
+  const applySubscriptionState = useAppStore((state) => state.applySubscriptionState);
+  const persistSubscriptionToBackend = useAppStore((state) => state.persistSubscriptionToBackend);
+  const syncSubscriptionStatus = useAppStore((state) => state.syncSubscriptionStatus);
 
   const [plans, setPlans] = useState<PlanDetails[]>(DEFAULT_PLANS);
   const [selectedPlanId, setSelectedPlanId] = useState<string>(subscriptionTier);
@@ -166,6 +169,13 @@ export default function MembershipScreen() {
   };
 
   useEffect(() => {
+    setSelectedPlanId(subscriptionTier);
+  }, [subscriptionTier]);
+
+  useEffect(() => {
+    if (user?.id) {
+      syncSubscriptionStatus(user.id).catch(() => {});
+    }
     fetchPaymentHistory();
   }, [user?.id]);
 
@@ -253,16 +263,18 @@ export default function MembershipScreen() {
       setIsLoading(true);
 
       if (selectedPlanId === 'Free') {
-        setPremium(false);
-        setSubscriptionTier('Free Starter');
+        applySubscriptionState({
+          isPremium: false,
+          subscriptionTier: 'Free Starter',
+          activePlanId: 'plan_free',
+        });
         if (user?.id && isSupabaseConfigured()) {
-          try {
-            await supabase.from('profiles').update({
-              active_plan_id: 'plan_free',
-              subscription_tier: 'Free Starter',
-              is_premium: false,
-            }).eq('user_id', user.id);
-          } catch {}
+          await persistSubscriptionToBackend({
+            userId: user.id,
+            planId: 'plan_free',
+            subscriptionTier: 'Free Starter',
+            isPremium: false,
+          });
         }
         setIsLoading(false);
         setSuccessBanner('Switched to Free Starter plan.');
@@ -279,61 +291,57 @@ export default function MembershipScreen() {
         ) || packages[0];
 
       if (pkgToBuy) {
-        const res = await purchaseRevenueCatPackage(pkgToBuy);
+        if (user?.id) {
+          await loginRevenueCat(user.id).catch(() => {});
+        }
+        const res = await purchaseRevenueCatPackage(pkgToBuy, user?.id);
         if (res.success) {
-          const activePlanTitle = plan?.name || selectedPlanId;
-          setPremium(true);
-          setSubscriptionTier(activePlanTitle);
+          const canonicalTier = selectedPlanId;
+          const planId =
+            selectedPlanId === 'Pro Monthly'
+              ? 'plan_pro_monthly'
+              : selectedPlanId === 'Pro Annual'
+              ? 'plan_pro_annual'
+              : selectedPlanId === 'Lifetime VIP'
+              ? 'plan_lifetime'
+              : 'plan_free';
 
-          // Update user profile and record payment in database
+          const amountPaise =
+            selectedPlanId === 'Pro Annual'
+              ? 5999
+              : selectedPlanId === 'Lifetime VIP'
+              ? 14999
+              : 999;
+
+          const txnId =
+            res.customerInfo?.transactionId ||
+            res.customerInfo?.originalAppUserId ||
+            `rc_tx_${user?.id || 'anon'}_${Date.now()}`;
+
+          applySubscriptionState({
+            isPremium: true,
+            subscriptionTier: canonicalTier,
+            activePlanId: planId,
+          });
+
+          // Update user profile and record payment in database via trusted RPC / fallback / API
           if (user?.id && isSupabaseConfigured()) {
-            const planId =
-              selectedPlanId === 'Pro Monthly'
-                ? 'plan_pro_monthly'
-                : selectedPlanId === 'Pro Annual'
-                ? 'plan_pro_annual'
-                : selectedPlanId === 'Lifetime VIP'
-                ? 'plan_lifetime'
-                : 'plan_free';
-
-            const amountPaise =
-              selectedPlanId === 'Pro Annual'
-                ? 5999
-                : selectedPlanId === 'Lifetime VIP'
-                ? 14999
-                : 999;
-
-            const txnId = res.customerInfo?.originalAppUserId || `rc_tx_${Date.now()}`;
-
-            try {
-              await supabase
-                .from('profiles')
-                .update({
-                  active_plan_id: planId,
-                  subscription_tier: activePlanTitle,
-                  is_premium: true,
-                })
-                .eq('user_id', user.id);
-            } catch {}
-
-            try {
-              await supabase
-                .from('payments')
-                .insert({
-                  user_id: user.id,
-                  revenuecat_original_transaction_id: txnId,
-                  plan_name: activePlanTitle,
-                  amount_paise: amountPaise,
-                  currency: 'USD',
-                  status: 'success',
-                });
-            } catch {}
+            await persistSubscriptionToBackend({
+              userId: user.id,
+              planId,
+              subscriptionTier: canonicalTier,
+              isPremium: true,
+              transactionId: txnId,
+              productId: plan?.productId,
+              amountPaise,
+              currency: 'USD',
+            });
 
             fetchPaymentHistory();
           }
 
           Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success).catch(() => {});
-          setSuccessBanner(`VIP Unlocked: ${activePlanTitle}!`);
+          setSuccessBanner(`VIP Unlocked: ${plan?.name || canonicalTier}!`);
           setTimeout(() => setSuccessBanner(null), 3500);
           setIsLoading(false);
           return;
@@ -418,27 +426,55 @@ export default function MembershipScreen() {
                 </View>
                 <View style={{ flex: 1 }}>
                   <Text style={styles.activeLabel}>CURRENT ACTIVE PLAN</Text>
-                  <Text style={styles.activeTierTitle}>{subscriptionTier}</Text>
+                  <Text style={styles.activeTierTitle}>
+                    {subscriptionSyncStatus === 'syncing' ? 'Verifying Plan...' : subscriptionTier}
+                  </Text>
                 </View>
                 <View
                   style={[
                     styles.activeStatusPill,
-                    isPremium ? styles.activeStatusPillPro : styles.activeStatusPillFree,
+                    subscriptionSyncStatus === 'syncing'
+                      ? styles.activeStatusPillSync
+                      : isPremium
+                      ? styles.activeStatusPillPro
+                      : styles.activeStatusPillFree,
                   ]}
                 >
                   <Text
                     style={[
                       styles.activeStatusText,
-                      isPremium ? styles.activeStatusTextPro : styles.activeStatusTextFree,
+                      subscriptionSyncStatus === 'syncing'
+                        ? styles.activeStatusTextSync
+                        : isPremium
+                        ? styles.activeStatusTextPro
+                        : styles.activeStatusTextFree,
                     ]}
                   >
-                    {isPremium ? 'ACTIVE' : 'STANDARD'}
+                    {subscriptionSyncStatus === 'syncing'
+                      ? 'SYNCING'
+                      : isPremium
+                      ? 'ACTIVE'
+                      : 'STANDARD'}
                   </Text>
                 </View>
               </View>
 
+              {subscriptionSyncStatus === 'error' && user?.id && (
+                <TouchableOpacity
+                  onPress={() => syncSubscriptionStatus(user.id).catch(() => {})}
+                  style={styles.retrySyncBtn}
+                  activeOpacity={0.8}
+                >
+                  <Text style={styles.retrySyncText}>
+                    Could not verify latest store status. Tap to retry sync.
+                  </Text>
+                </TouchableOpacity>
+              )}
+
               <Text style={styles.activeSummaryDesc}>
-                {subscriptionTier.includes('Lifetime')
+                {subscriptionSyncStatus === 'syncing'
+                  ? 'Synchronizing your verified RevenueCat entitlements and cloud subscription record...'
+                  : subscriptionTier.includes('Lifetime')
                   ? 'Your Lifetime VIP access is permanently active. Unrestricted access to all 6-week progressive routines, nocturnal Somatotropin sync, and priority AI coaching with zero recurring charges.'
                   : subscriptionTier.includes('Annual')
                   ? 'Your Annual VIP tier is active. Full access to all 6 weeks of clinical biomechanics, daily Somatotropin pulse synchrony, and priority 50 daily AI chats.'
@@ -853,6 +889,27 @@ const styles = StyleSheet.create({
     backgroundColor: '#F1F5F9',
     borderWidth: 1,
     borderColor: '#E2E8F0',
+  },
+  activeStatusPillSync: {
+    backgroundColor: '#EFF6FF',
+    borderWidth: 1,
+    borderColor: '#BFDBFE',
+  },
+  activeStatusTextSync: {
+    color: '#1D4ED8',
+  },
+  retrySyncBtn: {
+    paddingHorizontal: 10,
+    paddingVertical: 6,
+    borderRadius: 10,
+    backgroundColor: '#FEF2F2',
+    borderWidth: 1,
+    borderColor: '#FECACA',
+  },
+  retrySyncText: {
+    fontSize: 11,
+    fontWeight: '700',
+    color: '#B91C1C',
   },
   activeStatusText: {
     fontSize: 9.5,

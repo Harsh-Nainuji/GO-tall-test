@@ -28,6 +28,7 @@ import Animated, { FadeInDown } from 'react-native-reanimated';
 import { useRouter } from 'expo-router';
 
 import { useAppStore, CLINICAL_STRETCHES, StretchExercise } from '../../lib/store';
+import { resolveDayWorkoutSession } from '../../lib/stretch-schedule';
 import { calculateTarget, cmToFtIn, formatMacro } from '../../lib/growth-calc';
 import { getAdvisorPersona } from '../../lib/advisorPersona';
 import GlassCard from '../../components/GlassCard';
@@ -124,12 +125,12 @@ export default function HomeScreen() {
     useAppStore.getState().fetchLiveContent().catch(() => {});
   }, []);
 
+  const fallbackPool: StretchExercise[] =
+    liveCatalogStretches && liveCatalogStretches.length > 0 ? liveCatalogStretches : CLINICAL_STRETCHES;
+
+  const homeDaySession = resolveDayWorkoutSession(weeklyPlan, activePlanDay, fallbackPool);
   const dailyRoutinePool: StretchExercise[] =
-    (liveCatalogStretches && liveCatalogStretches.length > 0)
-      ? liveCatalogStretches
-      : (weeklyPlan && weeklyPlan[activePlanDay] && weeklyPlan[activePlanDay].length > 0)
-      ? weeklyPlan[activePlanDay]
-      : CLINICAL_STRETCHES;
+    homeDaySession.exercises.length > 0 ? homeDaySession.exercises : fallbackPool;
 
   const stretchCount = completedStretches.length;
   const stretchTotal = Math.max(1, dailyRoutinePool.length);

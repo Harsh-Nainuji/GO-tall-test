@@ -39,6 +39,7 @@ import Animated, { FadeInDown } from 'react-native-reanimated';
 
 import { useAppStore, CLINICAL_STRETCHES, StretchExercise, WorkoutCategory, CategoryQuestion } from '../../lib/store';
 import { getLocalTodayDateStr } from '../../lib/dates';
+import { resolveDayWorkoutSession, normalizeDayToken } from '../../lib/stretch-schedule';
 import { resolvePlanEntitlements } from '../../lib/entitlements';
 import GlassCard from '../../components/GlassCard';
 import GlassButton from '../../components/GlassButton';
@@ -208,22 +209,30 @@ export default function StretchesScreen() {
   const [liveExercises, setLiveExercises] = useState<StretchExercise[] | null>(null);
   const [isLoadingLive, setIsLoadingLive] = useState(false);
   const [isRefreshing, setIsRefreshing] = useState(false);
+  const [liveFetchError, setLiveFetchError] = useState<string | null>(null);
 
   // Calendar week synchronized with phone's internal clock
   const calendarWeek = useMemo(() => getCalendarWeekDays(), []);
 
   const loadLiveStretches = async () => {
     if (!isSupabaseConfigured()) return;
+    setIsLoadingLive(true);
+    setLiveFetchError(null);
     try {
       const { data, error } = await supabase
         .from('stretches')
         .select('*')
         .order('sort_order', { ascending: true });
 
-      if (!error && data && data.length > 0) {
+      if (error) {
+        setLiveFetchError('Unable to refresh routines from cloud. Showing saved plan.');
+        return;
+      }
+
+      if (data && data.length > 0) {
         const activeRows = data.filter((d: any) => d.active !== false);
         const mapped: StretchExercise[] = activeRows.map((d: any, idx: number) => ({
-          id: Number(d.id) || idx + 1,
+          id: d.id !== null && d.id !== undefined && !isNaN(Number(d.id)) ? Number(d.id) : idx + 1,
           title: d.title,
           category: (d.category as any) || 'Height Growth',
           tag: d.tag || 'Spine',
@@ -238,10 +247,12 @@ export default function StretchesScreen() {
         setLiveExercises(mapped);
         const s = useAppStore.getState();
         s.setLiveCatalog(mapped, s.badges, s.categories);
-        await s.generateWeeklyPlan();
+        if (Object.keys(s.weeklyPlan || {}).length === 0) {
+          await s.generateWeeklyPlan();
+        }
       }
     } catch {
-      // Keep local plan on network error
+      setLiveFetchError('Network error while loading exercises. Showing saved plan.');
     } finally {
       setIsLoadingLive(false);
       setIsRefreshing(false);
@@ -262,32 +273,42 @@ export default function StretchesScreen() {
   const liveCatalogStretches = useAppStore((state) => state.liveCatalogStretches);
 
   const currentWeekInfo = multiWeekPlan[selectedViewingWeek];
-  const isWeekLocked = selectedViewingWeek > currentProgramWeek;
+  const isWeekLocked = selectedViewingWeek > entitlements.maxProgramWeeks;
   const currentWeekPlan = currentWeekInfo?.plan || weeklyPlan;
 
-  const scheduleDays = Object.keys(currentWeekPlan).length > 0 ? Object.keys(currentWeekPlan) : Object.keys(weeklyPlan);
-  const currentDayKey = scheduleDays.includes(activePlanDay)
-    ? activePlanDay
-    : scheduleDays[0] || 'Monday';
+  // Map calendar selection (`activePlanDay`) reliably to calendar date & schedule split key
+  const selectedCalendarItem = useMemo(() => {
+    const targetToken = normalizeDayToken(activePlanDay).toLowerCase();
+    return (
+      calendarWeek.find((d) => normalizeDayToken(d.fullDayName).toLowerCase() === targetToken) ||
+      calendarWeek.find((d) => d.isToday) ||
+      calendarWeek[0]
+    );
+  }, [calendarWeek, activePlanDay]);
 
-  // Exercises scheduled for this active day in this specific week (ensures admin-added live exercises are included and visible)
+  const selectedDateStr = useMemo(
+    () => (selectedCalendarItem ? getLocalTodayDateStr(selectedCalendarItem.rawDate) : getLocalTodayDateStr()),
+    [selectedCalendarItem]
+  );
+
+  const currentDayDisplayName = selectedCalendarItem?.fullDayName || normalizeDayToken(activePlanDay) || 'Monday';
+  const activeDateCompleted = completedStretchesByDate[selectedDateStr] || [];
+
+  // Exercises scheduled for this active day in this specific week (never silently falling back to Monday)
   const availableLiveList = (liveExercises && liveExercises.length > 0)
     ? liveExercises
     : (liveCatalogStretches && liveCatalogStretches.length > 0)
       ? liveCatalogStretches
-      : null;
+      : CLINICAL_STRETCHES;
 
-  const scheduledForDay = currentWeekPlan[currentDayKey] || [];
-  const baseExercises: StretchExercise[] = scheduledForDay.length > 0
-    ? scheduledForDay
-    : availableLiveList && availableLiveList.length > 0
-      ? availableLiveList
-      : (weeklyPlan[currentDayKey] && weeklyPlan[currentDayKey].length > 0)
-        ? weeklyPlan[currentDayKey]
-        : CLINICAL_STRETCHES;
+  const daySession = useMemo(
+    () => resolveDayWorkoutSession(currentWeekPlan, currentDayDisplayName, availableLiveList),
+    [currentWeekPlan, currentDayDisplayName, availableLiveList]
+  );
 
-  const dailyExercises: StretchExercise[] = baseExercises;
-  const todayDoneCount = dailyExercises.filter((e) => completedStretches.includes(e.id)).length;
+  const dailyExercises: StretchExercise[] = daySession.exercises;
+  const todayDoneCount = dailyExercises.filter((e) => activeDateCompleted.includes(Number(e.id))).length;
+  const currentDayKey = currentDayDisplayName;
 
   const selectedCategory = categories.find(
     (c) => c.slug === selectedCategorySlug || c.id === selectedCategorySlug
@@ -300,16 +321,17 @@ export default function StretchesScreen() {
     );
   }, [selectedCategory, categoryQuestions]);
 
-  const displayedExercises = useMemo(() => {
+  const libraryExercises = useMemo(() => {
+    const pool = availableLiveList;
     if (selectedCategorySlug === 'all' || !selectedCategory) {
-      return dailyExercises;
+      return pool;
     }
 
     const catNameLower = (selectedCategory.name || '').toLowerCase();
     const catSlugLower = (selectedCategory.slug || '').toLowerCase();
     const catWorkoutIds = selectedCategory.workoutIds || [];
 
-    const filtered = dailyExercises.filter((s) => {
+    const filtered = pool.filter((s) => {
       const sIdStr = String(s.id);
       const stretchNumStr = `stretch-${Number(s.id) + 1}`;
       const inWorkoutIds =
@@ -329,38 +351,17 @@ export default function StretchesScreen() {
       return inWorkoutIds || matchCategory;
     });
 
-    if (filtered.length > 0) return filtered;
+    return filtered;
+  }, [availableLiveList, selectedCategorySlug, selectedCategory]);
 
-    const pool = (liveCatalogStretches && liveCatalogStretches.length > 0)
-      ? liveCatalogStretches
-      : CLINICAL_STRETCHES;
-
-    const poolFallback = pool.filter((s) => {
-      const sIdStr = String(s.id);
-      const stretchNumStr = `stretch-${Number(s.id) + 1}`;
-      const inWorkoutIds =
-        catWorkoutIds.includes(sIdStr) || catWorkoutIds.includes(stretchNumStr);
-      const sCategory = (s.category || '').toLowerCase();
-      const matchCategory =
-        Boolean(sCategory && (catNameLower.includes(sCategory) || catSlugLower.includes(sCategory)));
-      return inWorkoutIds || matchCategory;
-    });
-
-    return poolFallback.length > 0 ? poolFallback : dailyExercises;
-  }, [dailyExercises, selectedCategorySlug, selectedCategory, liveCatalogStretches]);
-
-  const dayCompleted = displayedExercises.filter((s) =>
-    completedStretches.includes(Number(s.id))
-  ).length;
-  const dayTotal = displayedExercises.length;
+  const dayCompleted = todayDoneCount;
+  const dayTotal = dailyExercises.length;
   const allDayDone = dayTotal > 0 && dayCompleted === dayTotal;
 
-  // Phone Internal Clock Anti-Cheat Logger
-  const handleToggleExercise = (exerciseId: number) => {
+  // Toggle completion for the viewed date so navigating between days preserves per-day state
+  const handleToggleExercise = (exerciseId: number, dateStrOverride?: string) => {
     Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light).catch(() => { });
-    // Record verified timestamp via phone internal clock
-    const verifiedPhoneTimestamp = Date.now();
-    toggleStretch(exerciseId);
+    toggleStretch(exerciseId, dateStrOverride || selectedDateStr);
   };
 
   const handleSelectDay = (dayName: string) => {
@@ -504,12 +505,57 @@ export default function StretchesScreen() {
             /* TAB 1: TODAY'S ACTIVE SESSION (Standard Modern Fitness App Flow)     */
             /* ==================================================================== */
             <>
+              {/* Week Navigation Row */}
+              <View style={styles.weekHeroRow}>
+                <View style={styles.weekHeroLeft}>
+                  <Text style={styles.weekHeroTitle}>Week {selectedViewingWeek}</Text>
+                  <View style={styles.weekBadgeStatus}>
+                    <Text style={styles.weekBadgeStatusText}>
+                      {isWeekLocked ? 'Pro Locked' : selectedViewingWeek === currentProgramWeek ? 'Current' : 'Unlocked'}
+                    </Text>
+                  </View>
+                </View>
+
+                <View style={styles.weekNavArrowsRow}>
+                  <TouchableOpacity
+                    onPress={handlePrevWeek}
+                    disabled={!canGoPrevWeek}
+                    style={[styles.weekNavArrowBtn, !canGoPrevWeek && styles.weekNavArrowBtnDisabled]}
+                    accessibilityLabel="Previous week"
+                  >
+                    <ChevronLeft size={16} color={canGoPrevWeek ? '#0F172A' : '#CBD5E1'} />
+                  </TouchableOpacity>
+                  <TouchableOpacity
+                    onPress={handleNextWeek}
+                    disabled={!canGoNextWeek}
+                    style={[styles.weekNavArrowBtn, !canGoNextWeek && styles.weekNavArrowBtnDisabled]}
+                    accessibilityLabel="Next week"
+                  >
+                    <ChevronRight size={16} color={canGoNextWeek ? '#0F172A' : '#CBD5E1'} />
+                  </TouchableOpacity>
+                </View>
+              </View>
+
+              {liveFetchError && (
+                <TouchableOpacity
+                  onPress={loadLiveStretches}
+                  activeOpacity={0.85}
+                  style={styles.errorBanner}
+                >
+                  <ShieldAlert size={14} color="#B91C1C" />
+                  <Text style={styles.errorBannerText}>{liveFetchError}</Text>
+                </TouchableOpacity>
+              )}
+
               {/* Hero "Today's Protocol" Card */}
               <Animated.View entering={FadeInDown.delay(70).springify()}>
                 <GlassCard style={styles.heroSessionCard}>
                   <View style={styles.heroSessionTopRow}>
                     <View style={styles.heroPhasePill}>
-                      <Text style={styles.heroPhasePillText}>Week {currentProgramWeek} • Day {currentDayKey}</Text>
+                      <Text style={styles.heroPhasePillText}>
+                        Week {selectedViewingWeek} • {currentDayDisplayName}
+                        {daySession.isRestDay ? ' (Recovery)' : ''}
+                      </Text>
                     </View>
                     <View style={styles.heroDonePill}>
                       <Text style={styles.heroDonePillText}>
@@ -519,16 +565,25 @@ export default function StretchesScreen() {
                   </View>
 
                   <Text style={styles.heroSessionTitle}>
-                    {currentWeekInfo?.title || 'Thoracic Decompression & Alignment'}
+                    {daySession.isRestDay
+                      ? 'Active Spinal Recovery & Mobility'
+                      : currentWeekInfo?.title || 'Thoracic Decompression & Alignment'}
                   </Text>
                   <Text style={styles.heroSessionGoal}>
-                    {currentWeekInfo?.scientificGoal || 'Rehydrating intervertebral fibrocartilage discs for vertical spinal elongation.'}
+                    {daySession.isRestDay
+                      ? 'Light traction keeps intervertebral discs hydrated between your primary training days.'
+                      : currentWeekInfo?.scientificGoal || 'Rehydrating intervertebral fibrocartilage discs for vertical spinal elongation.'}
                   </Text>
 
                   {/* 1-Tap Hero "Start Session" Button */}
                   <TouchableOpacity
                     onPress={() => {
-                      const nextUncompleted = dailyExercises.find((e) => !completedStretches.includes(Number(e.id))) || dailyExercises[0];
+                      if (isWeekLocked) {
+                        Haptics.notificationAsync(Haptics.NotificationFeedbackType.Warning).catch(() => {});
+                        router.push('/membership' as any);
+                        return;
+                      }
+                      const nextUncompleted = dailyExercises.find((e) => !activeDateCompleted.includes(Number(e.id))) || dailyExercises[0];
                       if (nextUncompleted) {
                         Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success).catch(() => {});
                         setSelectedStretch(nextUncompleted);
@@ -539,10 +594,12 @@ export default function StretchesScreen() {
                   >
                     <Play size={16} color="#FFFFFF" fill="#FFFFFF" />
                     <Text style={styles.heroStartBtnText}>
-                      {todayDoneCount === 0
-                        ? "Start Today's Routine"
+                      {isWeekLocked
+                        ? `Unlock Week ${selectedViewingWeek} in Pro`
+                        : todayDoneCount === 0
+                        ? `Start ${currentDayDisplayName}'s Routine`
                         : allDayDone
-                        ? 'Replay Today\'s Session'
+                        ? `Replay ${currentDayDisplayName}'s Session`
                         : 'Continue Session'}
                     </Text>
                   </TouchableOpacity>
@@ -556,11 +613,13 @@ export default function StretchesScreen() {
               >
                 <View style={styles.calendarDaysRow}>
                   {calendarWeek.map((dayItem) => {
-                    const isSelected = currentDayKey === dayItem.fullDayName;
+                    const isSelected = normalizeDayToken(currentDayDisplayName) === normalizeDayToken(dayItem.fullDayName);
                     const isToday = dayItem.isToday;
                     const dateStr = getLocalTodayDateStr(dayItem.rawDate);
+                    const daySessionForPill = resolveDayWorkoutSession(currentWeekPlan, dayItem.fullDayName, availableLiveList);
+                    const dayTargetCount = Math.max(1, daySessionForPill.exercises.length);
                     const dayDoneCount = (completedStretchesByDate[dateStr] || []).length;
-                    const isFullyCompleted = dayDoneCount >= 4;
+                    const isFullyCompleted = dayDoneCount >= dayTargetCount;
 
                     return (
                       <TouchableOpacity
@@ -616,22 +675,29 @@ export default function StretchesScreen() {
                 </View>
               </Animated.View>
 
-              {/* Today's Exercises List */}
+              {/* Day's Exercises List */}
               <Animated.View
                 entering={FadeInDown.delay(130).springify()}
                 style={styles.workoutCardsContainer}
               >
-                {isLoadingLive && displayedExercises.length === 0 ? (
+                {isLoadingLive && dailyExercises.length === 0 ? (
                   <View style={{ gap: 14 }}>
                     <SkeletonRow height={124} borderRadius={22} />
                     <SkeletonRow height={124} borderRadius={22} />
                     <SkeletonRow height={124} borderRadius={22} />
                   </View>
+                ) : dailyExercises.length === 0 ? (
+                  <GlassCard style={styles.emptyStateCard}>
+                    <Text style={styles.emptyStateTitle}>No exercises scheduled for {currentDayDisplayName}</Text>
+                    <Text style={styles.emptyStateDesc}>
+                      Pull down to refresh or explore all clinical stretches in the Library tab.
+                    </Text>
+                  </GlassCard>
                 ) : (
-                  displayedExercises.map((s, index) => {
-                    const isDone = completedStretches.includes(Number(s.id));
+                  dailyExercises.map((s, index) => {
+                    const isDone = activeDateCompleted.includes(Number(s.id));
                     const isAdvancedGated =
-                      s.intensity === 'Advanced' && !entitlements.canAccessAdvancedStretches;
+                      isWeekLocked || (s.intensity === 'Advanced' && !entitlements.canAccessAdvancedStretches);
                     const theme = WORKOUT_CARD_THEMES[index % WORKOUT_CARD_THEMES.length];
                     const durationMins = Math.round(s.durationSeconds / 60);
                     const durationLabel = durationMins > 0 ? `${durationMins} min` : `${s.durationSeconds}s`;
@@ -639,7 +705,7 @@ export default function StretchesScreen() {
 
                     return (
                       <TouchableOpacity
-                        key={s.id}
+                        key={`${currentDayDisplayName}-${s.id}-${index}`}
                         activeOpacity={0.88}
                         onPress={() => {
                           if (isAdvancedGated) {
@@ -699,7 +765,7 @@ export default function StretchesScreen() {
                                   router.push('/membership' as any);
                                   return;
                                 }
-                                handleToggleExercise(Number(s.id));
+                                handleToggleExercise(Number(s.id), selectedDateStr);
                               }}
                               style={[
                                 styles.cardCheckBtn,
@@ -900,74 +966,102 @@ export default function StretchesScreen() {
 
               {/* Category Exercises List */}
               <View style={styles.workoutCardsContainer}>
-                {displayedExercises.map((s, index) => {
-                  const isDone = completedStretches.includes(Number(s.id));
-                  const theme = WORKOUT_CARD_THEMES[index % WORKOUT_CARD_THEMES.length];
-                  const durationMins = Math.round(s.durationSeconds / 60);
-                  const durationLabel = durationMins > 0 ? `${durationMins} min` : `${s.durationSeconds}s`;
-                  const cardImageUri = s.media_url || theme.fallbackImage;
+                {libraryExercises.length === 0 ? (
+                  <GlassCard style={styles.emptyStateCard}>
+                    <Text style={styles.emptyStateTitle}>No matches in this category</Text>
+                    <Text style={styles.emptyStateDesc}>
+                      Select All Stretches above to view the full biomechanical library.
+                    </Text>
+                  </GlassCard>
+                ) : (
+                  libraryExercises.map((s, index) => {
+                    const todayStr = getLocalTodayDateStr();
+                    const isDone = completedStretches.includes(Number(s.id));
+                    const isAdvancedGated =
+                      s.intensity === 'Advanced' && !entitlements.canAccessAdvancedStretches;
+                    const theme = WORKOUT_CARD_THEMES[index % WORKOUT_CARD_THEMES.length];
+                    const durationMins = Math.round(s.durationSeconds / 60);
+                    const durationLabel = durationMins > 0 ? `${durationMins} min` : `${s.durationSeconds}s`;
+                    const cardImageUri = s.media_url || theme.fallbackImage;
 
-                  return (
-                    <TouchableOpacity
-                      key={s.id}
-                      activeOpacity={0.88}
-                      onPress={() => setSelectedStretch(s)}
-                      style={styles.workoutBannerTouch}
-                    >
-                      <LinearGradient
-                        colors={theme.gradient}
-                        start={{ x: 0, y: 0 }}
-                        end={{ x: 1, y: 1 }}
-                        style={styles.workoutBannerGradient}
+                    return (
+                      <TouchableOpacity
+                        key={`lib-${s.id}-${index}`}
+                        activeOpacity={0.88}
+                        onPress={() => {
+                          if (isAdvancedGated) {
+                            router.push('/membership' as any);
+                            return;
+                          }
+                          setSelectedStretch(s);
+                        }}
+                        style={styles.workoutBannerTouch}
                       >
-                        <View style={styles.workoutLeftColumn}>
-                          <View style={styles.durationPill}>
-                            <Clock size={11} color="#1E293B" />
-                            <Text style={styles.durationPillText}>{durationLabel}</Text>
-                          </View>
-                          <Text style={styles.workoutBannerTitle} numberOfLines={2}>
-                            {s.title.toUpperCase()}
-                          </Text>
-                          <Text style={styles.workoutBannerSubtitle} numberOfLines={1}>
-                            {s.targetZone || s.tag}
-                          </Text>
-                          <TouchableOpacity
-                            activeOpacity={0.8}
-                            onPress={(e) => {
-                              e.stopPropagation();
-                              handleToggleExercise(Number(s.id));
-                            }}
-                            style={[
-                              styles.cardCheckBtn,
-                              isDone ? styles.cardCheckBtnDone : styles.cardCheckBtnPending,
-                            ]}
-                          >
-                            <CheckCircle2
-                              size={15}
-                              color={isDone ? '#FFFFFF' : 'rgba(255, 255, 255, 0.9)'}
-                            />
-                            <Text
+                        <LinearGradient
+                          colors={theme.gradient}
+                          start={{ x: 0, y: 0 }}
+                          end={{ x: 1, y: 1 }}
+                          style={styles.workoutBannerGradient}
+                        >
+                          <View style={styles.workoutLeftColumn}>
+                            <View style={styles.durationPill}>
+                              <Clock size={11} color="#1E293B" />
+                              <Text style={styles.durationPillText}>{durationLabel}</Text>
+                              {isAdvancedGated && (
+                                <View style={styles.proPillBadge}>
+                                  <Crown size={9} color="#D97706" />
+                                  <Text style={styles.proPillText}>PRO</Text>
+                                </View>
+                              )}
+                            </View>
+                            <Text style={[styles.workoutBannerTitle, isDone && styles.workoutBannerTitleDone]} numberOfLines={2}>
+                              {s.title.toUpperCase()}
+                            </Text>
+                            <Text style={styles.workoutBannerSubtitle} numberOfLines={1}>
+                              {s.targetZone || s.tag}
+                            </Text>
+                            <TouchableOpacity
+                              activeOpacity={0.8}
+                              onPress={(e) => {
+                                e.stopPropagation();
+                                if (isAdvancedGated) {
+                                  router.push('/membership' as any);
+                                  return;
+                                }
+                                handleToggleExercise(Number(s.id), todayStr);
+                              }}
                               style={[
-                                styles.cardCheckBtnText,
-                                isDone && styles.cardCheckBtnTextDone,
+                                styles.cardCheckBtn,
+                                isDone ? styles.cardCheckBtnDone : styles.cardCheckBtnPending,
                               ]}
                             >
-                              {isDone ? 'Completed' : 'Mark Done'}
-                            </Text>
-                          </TouchableOpacity>
-                        </View>
-                        <View style={styles.workoutFigureContainer}>
-                          <Image
-                            source={{ uri: cardImageUri }}
-                            style={styles.workoutFigureImage}
-                            contentFit="cover"
-                            transition={250}
-                          />
-                        </View>
-                      </LinearGradient>
-                    </TouchableOpacity>
-                  );
-                })}
+                              <CheckCircle2
+                                size={15}
+                                color={isDone ? '#FFFFFF' : 'rgba(255, 255, 255, 0.9)'}
+                              />
+                              <Text
+                                style={[
+                                  styles.cardCheckBtnText,
+                                  isDone && styles.cardCheckBtnTextDone,
+                                ]}
+                              >
+                                {isDone ? 'Completed' : 'Mark Done'}
+                              </Text>
+                            </TouchableOpacity>
+                          </View>
+                          <View style={styles.workoutFigureContainer}>
+                            <Image
+                              source={{ uri: cardImageUri }}
+                              style={styles.workoutFigureImage}
+                              contentFit="cover"
+                              transition={250}
+                            />
+                          </View>
+                        </LinearGradient>
+                      </TouchableOpacity>
+                    );
+                  })
+                )}
               </View>
             </Animated.View>
           )}
@@ -996,6 +1090,7 @@ export default function StretchesScreen() {
         <StretchTimerModal
           visible={!!selectedStretch}
           exercise={selectedStretch}
+          targetDateStr={activeTab === 'today' ? selectedDateStr : getLocalTodayDateStr()}
           onClose={() => setSelectedStretch(null)}
         />
 
@@ -1292,9 +1387,48 @@ const styles = StyleSheet.create({
   },
   workoutBannerGradient: {
     flexDirection: 'row',
-    height: 126,
+    minHeight: 132,
     borderRadius: 22,
     overflow: 'hidden',
+  },
+  errorBanner: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+    paddingHorizontal: 14,
+    paddingVertical: 10,
+    borderRadius: 14,
+    backgroundColor: '#FEF2F2',
+    borderWidth: 1,
+    borderColor: '#FECACA',
+    marginBottom: 12,
+  },
+  errorBannerText: {
+    flex: 1,
+    fontSize: 12,
+    fontWeight: '700',
+    color: '#B91C1C',
+  },
+  emptyStateCard: {
+    padding: 20,
+    borderRadius: 20,
+    backgroundColor: '#FFFFFF',
+    borderWidth: 1,
+    borderColor: '#E2E8F0',
+    alignItems: 'center',
+    gap: 6,
+  },
+  emptyStateTitle: {
+    fontSize: 14,
+    fontWeight: '800',
+    color: '#0F172A',
+    textAlign: 'center',
+  },
+  emptyStateDesc: {
+    fontSize: 12,
+    color: '#64748B',
+    textAlign: 'center',
+    lineHeight: 17,
   },
   workoutLeftColumn: {
     flex: 1.15,

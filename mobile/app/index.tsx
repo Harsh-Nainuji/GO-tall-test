@@ -28,6 +28,7 @@ import GlassCard from '../components/GlassCard';
 import GlassButton from '../components/GlassButton';
 import AuthModal from '../components/AuthModal';
 import MultilingualWelcomeSplash from '../components/MultilingualWelcomeSplash';
+import AuthLoadingOverlay from '../components/AuthLoadingOverlay';
 
 export default function WelcomeScreen() {
   const router = useRouter();
@@ -38,9 +39,23 @@ export default function WelcomeScreen() {
   const [isCheckingSession, setIsCheckingSession] = useState(true);
   const [isAuthModalVisible, setIsAuthModalVisible] = useState(false);
 
-  // Check persistent session on mount: if user already has an account, prepare to navigate to home
+  // Check persistent session on mount: if user already has an account, hydrate subscription/streaks first
   useEffect(() => {
     let isMounted = true;
+    const withTimeout = <T,>(promise: Promise<T>, ms: number): Promise<T> =>
+      new Promise<T>((resolve, reject) => {
+        const timer = setTimeout(() => reject(new Error('timeout')), ms);
+        promise.then(
+          (val) => {
+            clearTimeout(timer);
+            resolve(val);
+          },
+          (err) => {
+            clearTimeout(timer);
+            reject(err);
+          }
+        );
+      });
 
     const checkExistingAccount = async () => {
       // 1. Check local persistent Zustand store
@@ -51,7 +66,7 @@ export default function WelcomeScreen() {
 
       if (hasLocalAccount) {
         if (state.user?.id) {
-          useAppStore.getState().hydrateUserData(state.user.id).catch(() => {});
+          await withTimeout(useAppStore.getState().hydrateUserData(state.user.id), 10000).catch(() => {});
         }
         if (isMounted) {
           setDestinationRoute('/(tabs)/home');
@@ -63,7 +78,7 @@ export default function WelcomeScreen() {
       // 2. Check Supabase persistent session
       if (isSupabaseConfigured()) {
         try {
-          const { data } = await supabase.auth.getSession();
+          const { data } = await withTimeout(supabase.auth.getSession(), 8000);
           if (data?.session?.user && isMounted) {
             const uid = data.session.user.id;
             useAppStore.getState().setUser({
@@ -73,9 +88,11 @@ export default function WelcomeScreen() {
               provider: 'supabase',
               isLoggedIn: true,
             });
-            await useAppStore.getState().hydrateUserData(uid);
-            setDestinationRoute('/(tabs)/home');
-            setIsCheckingSession(false);
+            await withTimeout(useAppStore.getState().hydrateUserData(uid), 10000).catch(() => {});
+            if (isMounted) {
+              setDestinationRoute('/(tabs)/home');
+              setIsCheckingSession(false);
+            }
             return;
           }
         } catch {
@@ -84,10 +101,13 @@ export default function WelcomeScreen() {
       }
 
       // 3. Listen for store hydration if not yet done
-      const unsubscribe = useAppStore.persist.onFinishHydration((hydrated) => {
+      const unsubscribe = useAppStore.persist.onFinishHydration(async (hydrated) => {
         const hasHydratedAccount = Boolean(
           hydrated.user?.isLoggedIn && (hydrated.user?.email || hydrated.user?.id)
         );
+        if (hasHydratedAccount && hydrated.user?.id) {
+          await withTimeout(useAppStore.getState().hydrateUserData(hydrated.user.id), 10000).catch(() => {});
+        }
         if (isMounted) {
           if (hasHydratedAccount) {
             setDestinationRoute('/(tabs)/home');
@@ -98,13 +118,13 @@ export default function WelcomeScreen() {
         }
       });
 
-      // 4. Timeout fallback
+      // 4. Timeout fallback for unauthenticated state
       const timer = setTimeout(() => {
         if (isMounted) {
           setIsCheckingSession(false);
           setDestinationRoute((prev) => prev || '/welcome');
         }
-      }, 140);
+      }, 2500);
 
       return () => {
         clearTimeout(timer);
@@ -117,11 +137,17 @@ export default function WelcomeScreen() {
     return () => {
       isMounted = false;
     };
-  }, [user, isPremium]);
+  }, [user?.id, isPremium]);
+
+  useEffect(() => {
+    if (!showSplash && !isCheckingSession && destinationRoute === '/(tabs)/home') {
+      router.replace('/(tabs)/home');
+    }
+  }, [showSplash, isCheckingSession, destinationRoute]);
 
   const handleSplashFinish = () => {
     setShowSplash(false);
-    if (destinationRoute === '/(tabs)/home') {
+    if (!isCheckingSession && destinationRoute === '/(tabs)/home') {
       router.replace('/(tabs)/home');
     }
   };
@@ -175,6 +201,14 @@ export default function WelcomeScreen() {
 
   if (showSplash) {
     return <MultilingualWelcomeSplash onFinish={handleSplashFinish} />;
+  }
+
+  if (isCheckingSession && user?.isLoggedIn) {
+    return (
+      <GlassBackgroundCanvas>
+        <AuthLoadingOverlay visible={true} subtitle="Restoring your Tallgrame session..." />
+      </GlassBackgroundCanvas>
+    );
   }
 
   return (

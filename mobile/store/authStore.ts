@@ -3,6 +3,7 @@ import { Session, User } from '@supabase/supabase-js';
 import { supabase, isSupabaseConfigured } from '../lib/supabase';
 import { logError } from '../lib/logger';
 import { useAppStore } from '../lib/store';
+import { logoutRevenueCat } from '../lib/revenuecat';
 import { useWaterStore } from './waterStore';
 
 interface AuthState {
@@ -199,6 +200,7 @@ export const useAuthStore = create<AuthState>((set, get) => ({
 
   signOut: async () => {
     set({ isLoading: true, error: null });
+    logoutRevenueCat().catch(() => {});
     if (isSupabaseConfigured()) {
       try {
         await supabase.auth.signOut();
@@ -206,8 +208,17 @@ export const useAuthStore = create<AuthState>((set, get) => ({
         logError('Sign out error', err);
       }
     }
+    // Reset ONLY local session state; never overwrite persisted Supabase subscription
     useAppStore.getState().resetAccountData(false);
     useWaterStore.getState().resetWaterData();
+    useAppStore.setState({
+      user: null,
+      isPremium: false,
+      subscriptionTier: 'Free',
+      activePlanId: 'plan_free',
+      subscriptionSyncStatus: 'idle',
+      pendingRegistration: null,
+    });
     set({ session: null, user: null, isLoading: false });
   },
 

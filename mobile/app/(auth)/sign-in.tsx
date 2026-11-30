@@ -15,31 +15,44 @@ import { Mail, Lock, Eye, EyeOff, Dna } from 'lucide-react-native';
 import { useRouter } from 'expo-router';
 import * as Haptics from 'expo-haptics';
 import GlassCard from '../../components/ui/GlassCard';
+import AuthLoadingOverlay from '../../components/AuthLoadingOverlay';
 import { useAuthStore } from '../../store/authStore';
 import { useAppStore } from '../../lib/store';
-import { QuizData } from '../../lib/growth-calc';
 import { useWaterStore } from '../../store/waterStore';
-import { supabase, isSupabaseConfigured } from '../../lib/supabase';
 import { colors } from '../../lib/theme';
 
 const DARK_GRADIENT = ['#0F172A', '#1E293B', '#0F172A'] as const;
+
+async function withTimeout<T>(promise: Promise<T>, ms: number): Promise<T> {
+  let timer: ReturnType<typeof setTimeout>;
+  return Promise.race([
+    promise.finally(() => clearTimeout(timer)),
+    new Promise<T>((_, reject) => {
+      timer = setTimeout(() => reject(new Error('Initialization request timed out')), ms);
+    }),
+  ]);
+}
 
 export default function SignInScreen() {
   const router = useRouter();
   const { signInWithEmail, signInWithOAuth, isLoading, error, clearError } = useAuthStore();
   const setUser = useAppStore((state) => state.setUser);
-  const setPremium = useAppStore((state) => state.setPremium);
 
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [showPassword, setShowPassword] = useState(false);
   const [localError, setLocalError] = useState<string | null>(null);
+  const [isInitializingSession, setIsInitializingSession] = useState(false);
+  const [initTitle, setInitTitle] = useState('Signing in to Tallgrame');
+  const [initSubtitle, setInitSubtitle] = useState('Verifying your credentials...');
 
   const handleSignIn = async () => {
+    if (isLoading || isInitializingSession) return;
     setLocalError(null);
     clearError();
 
-    if (!email || !email.includes('@')) {
+    const trimmedEmail = email.trim();
+    if (!trimmedEmail || !trimmedEmail.includes('@')) {
       setLocalError('Please enter a valid email.');
       return;
     }
@@ -49,77 +62,50 @@ export default function SignInScreen() {
     }
 
     Haptics.selectionAsync().catch(() => {});
-    const res = await signInWithEmail(email, password);
+    setIsInitializingSession(true);
+    setInitTitle('Verifying Account');
+    setInitSubtitle('Checking credentials with Tallgrame Cloud...');
 
-    if (!res.success) {
-      setLocalError(res.error || 'Sign in failed.');
-      return;
-    }
+    try {
+      const res = await withTimeout(signInWithEmail(trimmedEmail, password), 15000);
 
-    const authUser = useAuthStore.getState().user;
-    const userId = authUser?.id || `user-${Date.now()}`;
-    const userName = authUser?.user_metadata?.display_name || email.split('@')[0];
-
-    let isUserPremium = false;
-    let userTier = 'Free';
-    let userPlanId = 'plan_free';
-
-    // Reset any previous account's local state before hydrating the newly signed-in user
-    useAppStore.getState().resetAccountData(false);
-    useWaterStore.getState().resetWaterData();
-
-    if (isSupabaseConfigured() && authUser?.id) {
-      try {
-        const { data: profile } = await supabase
-          .from('profiles')
-          .select('*')
-          .or(`user_id.eq.${authUser.id},id.eq.${authUser.id}`)
-          .maybeSingle();
-
-        if (profile) {
-          isUserPremium = Boolean(profile.is_premium);
-          userTier = profile.subscription_tier || (isUserPremium ? 'Pro Monthly' : 'Free');
-          userPlanId = profile.active_plan_id || (isUserPremium ? 'plan_pro_monthly' : 'plan_free');
-
-          // Restore stature and biometrics so Current Stature is never 'Not Set' on relogin
-          if (profile.current_height) {
-            const restoredQuiz: QuizData = {
-              gender: (profile.gender?.toLowerCase() as 'male' | 'female') || 'male',
-              age: profile.age || 17,
-              currentHeight: Number(profile.current_height),
-              fatherHeight: Number(profile.father_height || 178),
-              motherHeight: Number(profile.mother_height || 164),
-              dreamHeight: Number(profile.predicted_height || 182),
-              sittingHours: '6-8 hours/day',
-              sleepHours: '7-8 hours/night',
-              activityLevel: 'Moderate',
-              dietType: 'Balanced Whole Food',
-              motivation: 'Maximize vertical stature and posture',
-            };
-            useAppStore.getState().setQuizData(restoredQuiz);
-          }
-        }
-      } catch (err) {
-        console.warn('Failed to fetch profile on sign in:', err);
+      if (!res.success) {
+        setIsInitializingSession(false);
+        setLocalError(res.error || 'Sign in failed.');
+        return;
       }
+
+      const authUser = useAuthStore.getState().user;
+      const userId = authUser?.id || `user-${Date.now()}`;
+      const userName = authUser?.user_metadata?.display_name || trimmedEmail.split('@')[0];
+
+      // Isolate local runtime logs cleanly BEFORE setting new user & hydrating from cloud
+      useAppStore.getState().resetAccountData(false);
+      useWaterStore.getState().resetWaterData();
+
+      setUser({
+        id: userId,
+        name: userName,
+        email: trimmedEmail,
+        provider: 'email',
+        isLoggedIn: true,
+      });
+
+      // Hydrate subscription status (RevenueCat + Supabase), profile, and logs BEFORE opening Home
+      setInitTitle('Syncing Your Plan & Progress');
+      setInitSubtitle('Restoring subscription entitlements, streaks, and daily history...');
+
+      await withTimeout(useAppStore.getState().hydrateUserData(userId), 12000).catch((err) => {
+        console.warn('Hydration timeout/notice during sign-in:', err);
+      });
+
+      Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success).catch(() => {});
+      setIsInitializingSession(false);
+      router.replace('/(tabs)/home');
+    } catch (err: any) {
+      setIsInitializingSession(false);
+      setLocalError(err?.message || 'Unable to sign in. Please check your connection and try again.');
     }
-
-    setUser({
-      id: userId,
-      name: userName,
-      email,
-      provider: 'email',
-      isLoggedIn: true,
-    });
-    useAppStore.getState().setPremium(isUserPremium);
-    useAppStore.getState().setSubscriptionTier(userTier);
-    useAppStore.getState().setActivePlanId(userPlanId);
-
-    // Hydrate all user history (sleep, stretches, meals, badges, todos) from database
-    await useAppStore.getState().hydrateUserData(userId);
-
-    Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success).catch(() => {});
-    router.replace('/(tabs)/home');
   };
 
   const displayedError = localError || error;
@@ -263,6 +249,12 @@ export default function SignInScreen() {
           </View>
         </ScrollView>
       </KeyboardAvoidingView>
+
+      <AuthLoadingOverlay
+        visible={isInitializingSession}
+        title={initTitle}
+        subtitle={initSubtitle}
+      />
     </LinearGradient>
   );
 }

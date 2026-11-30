@@ -178,12 +178,13 @@ export default function PaywallScreen() {
         ) || rcPackage || packages[0];
 
       if (pkgToBuy) {
-        const res = await purchaseRevenueCatPackage(pkgToBuy);
+        const res = await purchaseRevenueCatPackage(pkgToBuy, user?.id);
         if (res.success) {
-          await completeSubscriptionAndCreateAccount(
-            res.customerInfo?.originalAppUserId || `rc_${Date.now()}`,
-            plan.name
-          );
+          const txnId =
+            res.customerInfo?.transactionId ||
+            res.customerInfo?.originalAppUserId ||
+            `rc_${Date.now()}`;
+          await completeSubscriptionAndCreateAccount(txnId, plan.name);
           setIsProcessing(false);
           setPaymentSuccess(true);
           Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success).catch(() => {});
@@ -193,7 +194,11 @@ export default function PaywallScreen() {
           return;
         } else {
           setIsProcessing(false);
-          setPaymentError('Payment was not completed. Select your plan when ready to activate.');
+          setPaymentError(
+            typeof res.error === 'string'
+              ? res.error
+              : 'Payment was not completed. Select your plan when ready to activate.'
+          );
           return;
         }
       }
@@ -212,16 +217,36 @@ export default function PaywallScreen() {
 
   const handleRestore = async () => {
     Haptics.selectionAsync().catch(() => {});
+    setPaymentError(null);
     setIsProcessing(true);
-    const res = await restoreRevenueCatPurchases();
-    setIsProcessing(false);
-    if (res.success) {
-      setPremium(true);
-      setPaymentSuccess(true);
-      Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success).catch(() => {});
-      setTimeout(() => {
-        router.replace('/(tabs)/home');
-      }, 1000);
+    try {
+      const res = await restoreRevenueCatPurchases(user?.id);
+      if (res.success && res.customerInfo) {
+        const { resolveSubscriptionFromCustomerInfo } = require('../../lib/revenuecat');
+        const resolved = resolveSubscriptionFromCustomerInfo(res.customerInfo);
+        if (resolved.isPremium) {
+          await completeSubscriptionAndCreateAccount(
+            res.customerInfo?.originalAppUserId || `rc_restored_${Date.now()}`,
+            resolved.subscriptionTier
+          );
+          setIsProcessing(false);
+          setPaymentSuccess(true);
+          Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success).catch(() => {});
+          setTimeout(() => {
+            router.replace('/(tabs)/home');
+          }, 1000);
+          return;
+        }
+      }
+      setIsProcessing(false);
+      setPaymentError(
+        typeof res.error === 'string'
+          ? res.error
+          : 'No active App Store / Play Store subscription found to restore.'
+      );
+    } catch {
+      setIsProcessing(false);
+      setPaymentError('Unable to restore purchases right now. Please sign in to recover your account.');
     }
   };
 

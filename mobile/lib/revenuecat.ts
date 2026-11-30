@@ -52,6 +52,7 @@ export type ProductTier = 'monthly' | 'yearly' | 'lifetime';
 // ─────────────────────────────────────────────────────────────────────────────
 
 let isInitialized = false;
+let currentLoggedInRcUserId: string | null = null;
 
 /**
  * Validates if the key is a native store key (goog_ on Android or appl_ on iOS).
@@ -73,6 +74,106 @@ export const isNativeStoreKey = (key: string): boolean => {
 export const isRevenueCatConfigured = (): boolean => {
   return !!REVENUECAT_API_KEY && !REVENUECAT_API_KEY.includes('your-revenuecat');
 };
+
+export interface VerifiedSubscriptionResolution {
+  isPremium: boolean;
+  subscriptionTier: string;
+  activePlanId: string;
+  isExpired: boolean;
+  willRenew: boolean;
+  expiresAt?: string | null;
+  productId?: string;
+}
+
+/**
+ * Resolves exact plan tier & expiry from RevenueCat CustomerInfo entitlements.
+ */
+export function resolveSubscriptionFromCustomerInfo(
+  customerInfo: CustomerInfo | any | null | undefined
+): VerifiedSubscriptionResolution {
+  if (!customerInfo || !customerInfo.entitlements) {
+    return {
+      isPremium: false,
+      subscriptionTier: 'Free',
+      activePlanId: 'plan_free',
+      isExpired: false,
+      willRenew: false,
+    };
+  }
+
+  const activeMap = customerInfo.entitlements.active || {};
+  const activeEnt =
+    activeMap[ENTITLEMENT_ID] ||
+    activeMap['pro_access'] ||
+    Object.values(activeMap)[0];
+
+  if (!activeEnt) {
+    const allMap = customerInfo.entitlements.all || {};
+    const prevEnt: any =
+      allMap[ENTITLEMENT_ID] || allMap['pro_access'] || Object.values(allMap)[0];
+    return {
+      isPremium: false,
+      subscriptionTier: 'Free',
+      activePlanId: 'plan_free',
+      isExpired: Boolean(prevEnt),
+      willRenew: false,
+      expiresAt: prevEnt?.expirationDate || prevEnt?.expires_date || null,
+    };
+  }
+
+  const expStr: string | null =
+    (activeEnt as any).expirationDate || (activeEnt as any).expires_date || null;
+  const isExpired = Boolean(expStr && Date.parse(expStr) <= Date.now());
+  const prodId = String(
+    (activeEnt as any).productIdentifier || (activeEnt as any).product_identifier || ''
+  ).toLowerCase();
+
+  if (isExpired && !prodId.includes('lifetime')) {
+    return {
+      isPremium: false,
+      subscriptionTier: 'Free',
+      activePlanId: 'plan_free',
+      isExpired: true,
+      willRenew: false,
+      expiresAt: expStr,
+      productId: prodId,
+    };
+  }
+
+  if (prodId.includes('lifetime')) {
+    return {
+      isPremium: true,
+      subscriptionTier: 'Lifetime VIP',
+      activePlanId: 'plan_lifetime',
+      isExpired: false,
+      willRenew: false,
+      expiresAt: null,
+      productId: prodId,
+    };
+  }
+
+  if (prodId.includes('annual') || prodId.includes('yearly')) {
+    return {
+      isPremium: true,
+      subscriptionTier: 'Pro Annual',
+      activePlanId: 'plan_pro_annual',
+      isExpired: false,
+      willRenew: Boolean((activeEnt as any).willRenew ?? true),
+      expiresAt: expStr,
+      productId: prodId,
+    };
+  }
+
+  return {
+    isPremium: true,
+    subscriptionTier: 'Pro Monthly',
+    activePlanId: 'plan_pro_monthly',
+    isExpired: false,
+    willRenew: Boolean((activeEnt as any).willRenew ?? true),
+    expiresAt: expStr,
+    productId: prodId || PRODUCT_IDS.MONTHLY,
+  };
+}
 
 /**
  * Default feature lists per plan (can be overridden dynamically by RevenueCat Offering metadata)
@@ -221,9 +322,59 @@ export async function syncCustomerWithRevenueCatBackend(
 }
 
 /**
+ * Binds RevenueCat identity strictly to the authenticated user's stable UUID.
+ */
+export async function loginRevenueCat(userId: string): Promise<CustomerInfo | null> {
+  if (!userId) return null;
+  currentLoggedInRcUserId = userId;
+
+  if (Platform.OS === 'web') {
+    return null;
+  }
+
+  if (!isNativeStoreKey(REVENUECAT_API_KEY)) {
+    isInitialized = true;
+    syncCustomerWithRevenueCatBackend(userId).catch(() => {});
+    return null;
+  }
+
+  try {
+    await initRevenueCat(userId);
+    const { customerInfo } = await Purchases.logIn(userId);
+    return customerInfo;
+  } catch (error) {
+    console.warn('RevenueCat logIn warning:', error);
+    return null;
+  }
+}
+
+/**
+ * Logs out of RevenueCat on account sign-out without altering persisted server entitlements.
+ */
+export async function logoutRevenueCat(): Promise<void> {
+  currentLoggedInRcUserId = null;
+  if (Platform.OS === 'web' || !isNativeStoreKey(REVENUECAT_API_KEY) || !isInitialized) {
+    return;
+  }
+  try {
+    const info = await Purchases.getCustomerInfo();
+    const isAnon = info?.originalAppUserId?.startsWith('$RCAnonymousID:');
+    if (!isAnon) {
+      await Purchases.logOut();
+    }
+  } catch (error) {
+    console.warn('RevenueCat logOut notice:', error);
+  }
+}
+
+/**
  * Initializes RevenueCat SDK safely
  */
 export async function initRevenueCat(userId?: string): Promise<boolean> {
+  if (userId) {
+    currentLoggedInRcUserId = userId;
+  }
+
   if (Platform.OS === 'web') {
     if (userId) {
       syncCustomerWithRevenueCatBackend(userId).catch(() => {});
@@ -255,45 +406,30 @@ export async function initRevenueCat(userId?: string): Promise<boolean> {
     Purchases.setLogLevel(LOG_LEVEL.DEBUG);
     Purchases.configure({
       apiKey: REVENUECAT_API_KEY,
-      appUserID: userId || null,
+      appUserID: userId || currentLoggedInRcUserId || null,
     });
     isInitialized = true;
     return true;
   } catch (error) {
-    console.warn('RevenueCat native configuration warning, falling back to test mode:', error);
-    isInitialized = true;
-    return true;
+    console.warn('RevenueCat native configuration warning:', error);
+    return false;
   }
 }
 
 /**
- * Retrieves customer info from RevenueCat
+ * Retrieves customer info from RevenueCat (only returns real store entitlements; never fakes Pro in test mode)
  */
-export async function getRevenueCatCustomerInfo(): Promise<CustomerInfo | null> {
-  if (Platform.OS === 'web') {
+export async function getRevenueCatCustomerInfo(userId?: string): Promise<CustomerInfo | null> {
+  if (Platform.OS === 'web' || !isNativeStoreKey(REVENUECAT_API_KEY)) {
     return null;
   }
 
-  if (!isNativeStoreKey(REVENUECAT_API_KEY)) {
-    return {
-      originalAppUserId: `rc_test_user_${Date.now()}`,
-      entitlements: {
-        active: {
-          [ENTITLEMENT_ID]: {
-            identifier: ENTITLEMENT_ID,
-            isActive: true,
-            willRenew: true,
-            periodType: 'TRIAL',
-            latestPurchaseDate: new Date().toISOString(),
-          } as any,
-        },
-        all: {},
-      },
-    } as any;
-  }
-
   try {
-    await initRevenueCat();
+    const ok = await initRevenueCat(userId);
+    if (!ok) return null;
+    if (userId) {
+      await Purchases.invalidateCustomerInfoCache().catch(() => {});
+    }
     return await Purchases.getCustomerInfo();
   } catch (error) {
     console.warn('RevenueCat getCustomerInfo error:', error);
@@ -328,25 +464,31 @@ export async function getRevenueCatOfferings(): Promise<PurchasesOffering | null
 }
 
 /**
- * Purchases a package through RevenueCat
+ * Purchases a package through RevenueCat, always bound to the user's stable account ID when available.
  */
 export async function purchaseRevenueCatPackage(
-  pkg: PurchasesPackage
+  pkg: PurchasesPackage,
+  appUserId?: string
 ): Promise<{ success: boolean; customerInfo?: CustomerInfo | any; error?: any }> {
-  // Test mode or web preview: Simulate instant verified purchase & push to RevenueCat Dashboard
+  const stableUserId = appUserId || currentLoggedInRcUserId;
+  const prodId = (pkg as any).product?.identifier || PRODUCT_IDS.MONTHLY;
+
+  // Test mode or web preview: simulate verified sandbox transaction bound to stableUserId
   if (!isNativeStoreKey(REVENUECAT_API_KEY) || (pkg as any).identifier?.startsWith('$rc_') || Platform.OS === 'web') {
-    const testUserId = `tallgrame_user_${Date.now().toString().slice(-6)}`;
-    syncCustomerWithRevenueCatBackend(testUserId, (pkg as any).product?.identifier).catch(() => {});
+    const resolvedId = stableUserId || `tallgrame_user_${Date.now().toString().slice(-6)}`;
+    syncCustomerWithRevenueCatBackend(resolvedId, prodId).catch(() => {});
 
     const mockCustomerInfo = {
-      originalAppUserId: testUserId,
+      originalAppUserId: resolvedId,
+      transactionId: `rc_tx_${resolvedId}_${prodId}_${Date.now()}`,
       entitlements: {
         active: {
           [ENTITLEMENT_ID]: {
             identifier: ENTITLEMENT_ID,
             isActive: true,
-            willRenew: true,
+            willRenew: !String(prodId).includes('lifetime'),
             periodType: 'NORMAL',
+            productIdentifier: prodId,
             latestPurchaseDate: new Date().toISOString(),
           },
         },
@@ -356,7 +498,10 @@ export async function purchaseRevenueCatPackage(
   }
 
   try {
-    await initRevenueCat();
+    await initRevenueCat(stableUserId || undefined);
+    if (stableUserId) {
+      await Purchases.logIn(stableUserId).catch(() => {});
+    }
     const { customerInfo } = await Purchases.purchasePackage(pkg);
     const isPro = checkTestingProEntitlement(customerInfo);
     return { success: isPro, customerInfo };
@@ -365,48 +510,42 @@ export async function purchaseRevenueCatPackage(
       return { success: false, error: 'User cancelled transaction' };
     }
     console.warn('RevenueCat native purchase error:', error);
-    return { 
-      success: false, 
-      error: 'Purchase failed. Please try again.' 
+    return {
+      success: false,
+      error: 'Purchase failed. Please try again.',
     };
   }
 }
 
 /**
- * Restores previous purchases
+ * Restores previous purchases from App Store / Google Play via RevenueCat
  */
-export async function restoreRevenueCatPurchases(): Promise<{
+export async function restoreRevenueCatPurchases(appUserId?: string): Promise<{
   success: boolean;
   customerInfo?: CustomerInfo | any;
   error?: any;
 }> {
   if (Platform.OS === 'web' || !isNativeStoreKey(REVENUECAT_API_KEY)) {
     return {
-      success: true,
-      customerInfo: {
-        originalAppUserId: `rc_restored_${Date.now()}`,
-        entitlements: {
-          active: {
-            [ENTITLEMENT_ID]: {
-              identifier: ENTITLEMENT_ID,
-              isActive: true,
-            },
-          },
-        },
-      },
+      success: false,
+      error: 'Store receipt restoration requires a native Play Store / App Store build.',
     };
   }
 
   try {
-    await initRevenueCat();
+    const stableId = appUserId || currentLoggedInRcUserId;
+    await initRevenueCat(stableId || undefined);
+    if (stableId) {
+      await Purchases.logIn(stableId).catch(() => {});
+    }
     const customerInfo = await Purchases.restorePurchases();
     const isPro = checkTestingProEntitlement(customerInfo);
     return { success: isPro, customerInfo };
   } catch (error) {
     console.warn('RevenueCat restore error:', error);
-    return { 
-      success: false, 
-      error: 'Could not restore purchases. Please try again.' 
+    return {
+      success: false,
+      error: 'Could not restore purchases. Please try again.',
     };
   }
 }

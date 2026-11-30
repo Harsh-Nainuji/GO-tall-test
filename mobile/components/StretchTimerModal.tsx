@@ -49,16 +49,22 @@ function ExerciseVideoPlayer({ uri }: { uri: string }) {
 interface StretchTimerModalProps {
   visible: boolean;
   exercise: StretchExercise | null;
+  targetDateStr?: string;
   onClose: () => void;
 }
 
 export default function StretchTimerModal({
   visible,
   exercise,
+  targetDateStr,
   onClose,
 }: StretchTimerModalProps) {
   const markStretchComplete = useAppStore((state) => state.markStretchComplete);
   const completedStretches = useAppStore((state) => state.completedStretches);
+  const completedStretchesByDate = useAppStore((state) => state.completedStretchesByDate) || {};
+  const activeCompletedIds = targetDateStr
+    ? (completedStretchesByDate[targetDateStr] || [])
+    : completedStretches;
 
   const initialSeconds = exercise?.durationSeconds || 60;
   const [timeLeft, setTimeLeft] = useState(initialSeconds);
@@ -70,9 +76,9 @@ export default function StretchTimerModal({
       const dur = exercise.durationSeconds || 60;
       setTimeLeft(dur);
       setIsRunning(false);
-      setIsCompleted(completedStretches.includes(Number(exercise.id)));
+      setIsCompleted(activeCompletedIds.includes(Number(exercise.id)));
     }
-  }, [exercise, completedStretches]);
+  }, [exercise, targetDateStr, completedStretches, completedStretchesByDate]);
 
   useEffect(() => {
     let timer: any = null;
@@ -90,13 +96,13 @@ export default function StretchTimerModal({
       setIsRunning(false);
       setIsCompleted(true);
       if (exercise) {
-        markStretchComplete(Number(exercise.id));
+        markStretchComplete(Number(exercise.id), targetDateStr);
       }
     }
     return () => {
       if (timer) clearInterval(timer);
     };
-  }, [isRunning, timeLeft, exercise, markStretchComplete]);
+  }, [isRunning, timeLeft, exercise, markStretchComplete, targetDateStr]);
 
   if (!exercise) return null;
 
@@ -125,7 +131,7 @@ export default function StretchTimerModal({
     setIsRunning(false);
     setTimeLeft(0);
     setIsCompleted(true);
-    markStretchComplete(Number(exercise.id));
+    markStretchComplete(Number(exercise.id), targetDateStr);
   };
 
   const isVideo = exercise.media_type === 'video' && !!exercise.media_url;

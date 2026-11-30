@@ -4,7 +4,12 @@ import { Stack } from 'expo-router';
 import { StatusBar } from 'expo-status-bar';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 import { useAppStore } from '../lib/store';
-import { setupRevenueCatCustomerInfoListener } from '../lib/revenuecat';
+import {
+  setupRevenueCatCustomerInfoListener,
+  isNativeStoreKey,
+  REVENUECAT_API_KEY,
+  resolveSubscriptionFromCustomerInfo,
+} from '../lib/revenuecat';
 
 export default function RootLayout() {
   const fetchLiveContent = useAppStore((state) => state.fetchLiveContent);
@@ -13,21 +18,43 @@ export default function RootLayout() {
     // Fetch live content from connected Supabase backend on app mount
     fetchLiveContent().catch(() => {});
 
-    // Sync subscription status with RevenueCat in real-time
+    // Sync subscription status with RevenueCat in real-time (native store builds only)
     const unsubscribeRC = setupRevenueCatCustomerInfoListener((isPro, customerInfo) => {
       const state = useAppStore.getState();
-      const hasActivePaidEntitlement =
-        customerInfo?.entitlements?.active &&
-        Object.keys(customerInfo.entitlements.active).length > 0;
+      if (!state.user?.isLoggedIn || !isNativeStoreKey(REVENUECAT_API_KEY)) {
+        return;
+      }
 
-      // Only upgrade if RevenueCat reports verified active entitlement; never promote Free Starter inadvertently
-      if (isPro && hasActivePaidEntitlement) {
-        if (!state.isPremium) {
-          state.setPremium(true);
+      const resolved = resolveSubscriptionFromCustomerInfo(customerInfo);
+      if (resolved.isPremium) {
+        state.applySubscriptionState({
+          isPremium: true,
+          subscriptionTier: resolved.subscriptionTier,
+          activePlanId: resolved.activePlanId,
+        });
+        if (state.user?.id) {
+          state.persistSubscriptionToBackend({
+            userId: state.user.id,
+            planId: resolved.activePlanId,
+            subscriptionTier: resolved.subscriptionTier,
+            isPremium: true,
+            transactionId: (customerInfo as any)?.originalAppUserId,
+            productId: resolved.productId,
+          }).catch(() => {});
         }
-      } else if (!isPro) {
-        if (state.isPremium && state.activePlanId !== 'plan_lifetime') {
-          state.setPremium(false);
+      } else if (!isPro && resolved.isExpired && state.activePlanId !== 'plan_lifetime') {
+        state.applySubscriptionState({
+          isPremium: false,
+          subscriptionTier: 'Free',
+          activePlanId: 'plan_free',
+        });
+        if (state.user?.id) {
+          state.persistSubscriptionToBackend({
+            userId: state.user.id,
+            planId: 'plan_free',
+            subscriptionTier: 'Free',
+            isPremium: false,
+          }).catch(() => {});
         }
       }
     });

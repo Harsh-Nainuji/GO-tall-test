@@ -5,7 +5,68 @@ import { QuizData, calculateTarget } from './growth-calc';
 import { supabase, isSupabaseConfigured } from './supabase';
 import { classifyBiomechanicalArchetype, buildCalibrated6WeekProgram, BiomechanicalClassification } from './ai-program-generator';
 import { getLocalTodayDateStr } from './dates';
+import { computeNextStreakOnActivity, evaluateStreakExpiry } from './streak';
+import { resolvePlanDayKey } from './stretch-schedule';
+import {
+  loginRevenueCat,
+  logoutRevenueCat,
+  getRevenueCatCustomerInfo,
+  resolveSubscriptionFromCustomerInfo,
+} from './revenuecat';
 import { useWaterStore } from '../store/waterStore';
+
+const ADMIN_API_BASE_URL =
+  process.env.EXPO_PUBLIC_API_URL || process.env.NEXT_PUBLIC_APP_URL || '';
+
+function mapPlanNameToCanonical(planNameOrId: string | undefined | null, isPremFlag?: boolean): {
+  isPremium: boolean;
+  subscriptionTier: string;
+  activePlanId: string;
+} {
+  const lower = String(planNameOrId || '').toLowerCase();
+  if (lower.includes('lifetime')) {
+    return { isPremium: true, subscriptionTier: 'Lifetime VIP', activePlanId: 'plan_lifetime' };
+  }
+  if (lower.includes('annual') || lower.includes('yearly')) {
+    return { isPremium: true, subscriptionTier: 'Pro Annual', activePlanId: 'plan_pro_annual' };
+  }
+  if (lower.includes('monthly') || (isPremFlag && !lower.includes('free'))) {
+    return { isPremium: true, subscriptionTier: 'Pro Monthly', activePlanId: 'plan_pro_monthly' };
+  }
+  return { isPremium: false, subscriptionTier: 'Free', activePlanId: 'plan_free' };
+}
+
+async function persistStreakToSupabase(userId: string, streakDays: number, lastActiveDate: string) {
+  if (!isSupabaseConfigured() || !userId) return;
+  try {
+    const rpcRes = await supabase.rpc('update_user_streak', {
+      p_user_id: userId,
+      p_streak_days: streakDays,
+      p_last_active_date: lastActiveDate,
+    });
+    if (!rpcRes.error) return;
+  } catch {
+    // Fall back to direct update if RPC isn't migrated yet
+  }
+  try {
+    await supabase
+      .from('profiles')
+      .update({
+        streak_days: streakDays,
+        last_active_date: lastActiveDate,
+        updated_at: new Date().toISOString(),
+      })
+      .or(`user_id.eq.${userId},id.eq.${userId}`);
+  } catch {
+    // Graceful fallback if last_active_date column isn't yet present
+    try {
+      await supabase
+        .from('profiles')
+        .update({ streak_days: streakDays, updated_at: new Date().toISOString() })
+        .or(`user_id.eq.${userId},id.eq.${userId}`);
+    } catch {}
+  }
+}
 
 export interface LoggedMeal {
   id: string;
@@ -1026,10 +1087,32 @@ interface AppState {
   setSubscriptionTier: (tier: string) => void;
   activePlanId: string;
   setActivePlanId: (id: string) => void;
+  subscriptionSyncStatus: 'idle' | 'syncing' | 'synced' | 'error';
+  applySubscriptionState: (sub: {
+    isPremium: boolean;
+    subscriptionTier: string;
+    activePlanId: string;
+  }) => void;
+  syncSubscriptionStatus: (userId: string) => Promise<{
+    isPremium: boolean;
+    subscriptionTier: string;
+    activePlanId: string;
+  }>;
+  persistSubscriptionToBackend: (params: {
+    userId: string;
+    planId: string;
+    subscriptionTier: string;
+    isPremium: boolean;
+    transactionId?: string;
+    productId?: string;
+    amountPaise?: number;
+    currency?: string;
+  }) => Promise<boolean>;
   liveCatalogPlans: SubscriptionPlanItem[];
   setLiveCatalogPlans: (plans: SubscriptionPlanItem[]) => void;
   streakDays: number;
   lastActiveDate: string | null;
+  lastDailyResetDate: string | null;
   checkAndUpdateDailyStreak: () => void;
   syncStreakStatus: () => void;
   checkDailyReset: () => void;
@@ -1114,8 +1197,8 @@ interface AppState {
   setPendingRegistration: (data: { name: string; email: string; password: string } | null) => void;
   completeSubscriptionAndCreateAccount: (paymentId: string, planName: string) => Promise<boolean>;
   setHasSeenAppTour: (seen: boolean) => void;
-  toggleStretch: (index: number) => void;
-  markStretchComplete: (index: number) => void;
+  toggleStretch: (index: number, dateStr?: string) => void;
+  markStretchComplete: (index: number, dateStr?: string) => void;
   addMeal: (meal: Omit<LoggedMeal, 'id'>) => void;
   deleteMeal: (id: string) => void;
   addSleepLog: (log: Omit<SleepLog, 'id' | 'timestamp'>) => void;
@@ -1161,110 +1244,91 @@ export const useAppStore = create<AppState>()(
       isPremium: false,
       subscriptionTier: 'Free',
       activePlanId: 'plan_free',
+      subscriptionSyncStatus: 'idle',
       setActivePlanId: (activePlanId: string) => set({ activePlanId }),
       liveCatalogPlans: DEFAULT_SUBSCRIPTION_PLANS,
       setLiveCatalogPlans: (liveCatalogPlans: SubscriptionPlanItem[]) => set({ liveCatalogPlans }),
       streakDays: 0,
       lastActiveDate: null,
+      lastDailyResetDate: null,
 
       checkDailyReset: () => {
         const todayStr = getLocalTodayDateStr();
         const lastActive = get().lastActiveDate;
+        const lastReset = get().lastDailyResetDate;
 
         // Sync today's completed stretches from date map
         const byDate = get().completedStretchesByDate || {};
         const todayDone = byDate[todayStr] || [];
-        set({ completedStretches: todayDone });
 
-        if (!lastActive) {
-          set({ lastActiveDate: todayStr });
+        // Evaluate whether streak expired across missed days WITHOUT overwriting lastActiveDate!
+        const verifiedStreak = evaluateStreakExpiry({
+          streakDays: get().streakDays || 0,
+          lastActiveDate: lastActive,
+          todayStr,
+        });
+
+        if (lastReset === todayStr) {
+          set({
+            completedStretches: todayDone,
+            streakDays: verifiedStreak,
+          });
           return;
         }
 
-        if (lastActive === todayStr) {
-          return;
-        }
-
-        // New day detected: calculate date difference
-        const [ly, lm, ld] = lastActive.split('-').map(Number);
-        const lastDate = new Date(ly, lm - 1, ld);
-        const todayDate = new Date();
-        todayDate.setHours(0, 0, 0, 0);
-        lastDate.setHours(0, 0, 0, 0);
-        const diffMs = todayDate.getTime() - lastDate.getTime();
-        const diffDays = Math.round(diffMs / (1000 * 60 * 60 * 24));
-
-        // Auto-reset daily habits/todos completion
-        const freshTodos = get().todos.map((t) => ({
-          ...t,
-          completed: false,
-          completedAt: undefined,
-        }));
-
-        let nextStreak = get().streakDays || 0;
-        if (diffDays > 1) {
-          // Missed one or more days without activity
-          nextStreak = 0;
-        }
+        // First boot or new calendar day: reset recurring daily todos completion cleanly
+        const freshTodos = lastReset
+          ? get().todos.map((t) => ({
+              ...t,
+              completed: false,
+              completedAt: undefined,
+            }))
+          : get().todos;
 
         set({
           todos: freshTodos,
           completedStretches: todayDone,
-          lastActiveDate: todayStr,
-          streakDays: nextStreak,
+          lastDailyResetDate: todayStr,
+          streakDays: verifiedStreak,
         });
+
+        // If missed > 1 day and authenticated, sync expired streak (0) once cleanly
+        const user = get().user;
+        if (verifiedStreak === 0 && (get().streakDays || 0) > 0 && lastActive && user?.id) {
+          persistStreakToSupabase(user.id, 0, lastActive).catch(() => {});
+        }
       },
 
       checkAndUpdateDailyStreak: () => {
         const todayStr = getLocalTodayDateStr();
-        const lastActive = get().lastActiveDate;
         const currentStreak = get().streakDays || 0;
+        const lastActive = get().lastActiveDate;
 
-        if (!lastActive) {
-          set({ streakDays: 1, lastActiveDate: todayStr });
-          get().checkBadges();
-          return;
-        }
+        const next = computeNextStreakOnActivity({
+          streakDays: currentStreak,
+          lastActiveDate: lastActive,
+          todayStr,
+        });
 
-        if (lastActive === todayStr) {
-          if (currentStreak === 0) set({ streakDays: 1 });
-          return;
-        }
-
-        const [ly, lm, ld] = lastActive.split('-').map(Number);
-        const lastDate = new Date(ly, lm - 1, ld);
-        const todayDate = new Date();
-        todayDate.setHours(0, 0, 0, 0);
-        lastDate.setHours(0, 0, 0, 0);
-        const diffMs = todayDate.getTime() - lastDate.getTime();
-        const diffDays = Math.round(diffMs / (1000 * 60 * 60 * 24));
-
-        if (diffDays === 1) {
-          const nextStreak = currentStreak + 1;
-          set({ streakDays: nextStreak, lastActiveDate: todayStr });
-          get().checkBadges();
-        } else if (diffDays > 1) {
-          set({ streakDays: 1, lastActiveDate: todayStr });
+        if (next.didIncrement || next.lastActiveDate !== lastActive || next.streakDays !== currentStreak) {
+          set({ streakDays: next.streakDays, lastActiveDate: next.lastActiveDate });
+          const user = get().user;
+          if (user?.id && next.lastActiveDate) {
+            persistStreakToSupabase(user.id, next.streakDays, next.lastActiveDate).catch(() => {});
+          }
           get().checkBadges();
         }
       },
 
       syncStreakStatus: () => {
         const todayStr = getLocalTodayDateStr();
-        const lastActive = get().lastActiveDate;
-        if (!lastActive) return;
-        if (lastActive === todayStr) return;
-
-        const [ly, lm, ld] = lastActive.split('-').map(Number);
-        const lastDate = new Date(ly, lm - 1, ld);
-        const todayDate = new Date();
-        todayDate.setHours(0, 0, 0, 0);
-        lastDate.setHours(0, 0, 0, 0);
-        const diffMs = todayDate.getTime() - lastDate.getTime();
-        const diffDays = Math.round(diffMs / (1000 * 60 * 60 * 24));
-
-        if (diffDays > 1) {
-          set({ streakDays: 0 });
+        const nextStreak = evaluateStreakExpiry({
+          streakDays: get().streakDays || 0,
+          lastActiveDate: get().lastActiveDate,
+          todayStr,
+        });
+        if (nextStreak !== (get().streakDays || 0)) {
+          set({ streakDays: nextStreak });
         }
       },
 
@@ -1286,6 +1350,7 @@ export const useAppStore = create<AppState>()(
           completedStretchesByDate: {},
           streakDays: 0,
           lastActiveDate: null,
+          lastDailyResetDate: null,
           unlockedBadgeIds: [],
           newlyUnlockedBadge: null,
           paymentOrderId: null,
@@ -1384,7 +1449,7 @@ export const useAppStore = create<AppState>()(
             const { data } = await supabase.from('stretches').select('*').eq('active', true).order('sort_order', { ascending: true });
             if (data && data.length > 0) {
               pool = data.map((item: any, idx: number) => ({
-                id: item.id ?? idx,
+                id: item.id !== null && item.id !== undefined && !isNaN(Number(item.id)) ? Number(item.id) : idx + 1,
                 title: item.title,
                 category: (item.category as any) || 'Height Growth',
                 tag: item.tag || 'Clinical Traction',
@@ -1551,66 +1616,290 @@ export const useAppStore = create<AppState>()(
       ],
 
       setQuizData: (data) => set({ quizData: data }),
-      setPremium: (status) => {
-        const tier = status ? 'Pro Monthly' : 'Free';
-        const planId = status ? 'plan_pro_monthly' : 'plan_free';
-        set({ isPremium: status, subscriptionTier: tier, activePlanId: planId });
-        const user = get().user;
-        if (user?.id && isSupabaseConfigured()) {
-          void supabase
-            .from('profiles')
-            .update({
-              subscription_tier: tier,
-              is_premium: status,
-              active_plan_id: planId,
-              updated_at: new Date().toISOString(),
-            })
-            .eq('id', user.id);
+
+      applySubscriptionState: ({ isPremium, subscriptionTier, activePlanId }) => {
+        set({ isPremium, subscriptionTier, activePlanId, subscriptionSyncStatus: 'synced' });
+      },
+
+      persistSubscriptionToBackend: async ({
+        userId,
+        planId,
+        subscriptionTier,
+        isPremium,
+        transactionId,
+        productId,
+        amountPaise = 0,
+        currency = 'USD',
+      }) => {
+        if (!isSupabaseConfigured() || !userId) return false;
+        let persisted = false;
+
+        // 1. Try SECURITY DEFINER RPC first (bypasses client update trigger securely)
+        try {
+          const { error: rpcError } = await supabase.rpc('sync_verified_subscription', {
+            p_user_id: userId,
+            p_plan_id: planId,
+            p_subscription_tier: subscriptionTier,
+            p_is_premium: isPremium,
+            p_transaction_id: transactionId || null,
+            p_product_id: productId || null,
+            p_amount_paise: amountPaise,
+            p_currency: currency,
+          });
+          if (!rpcError) {
+            persisted = true;
+          }
+        } catch {}
+
+        // 2. Fallback: direct profiles update + payments log
+        if (!persisted) {
+          try {
+            const { error: profErr } = await supabase
+              .from('profiles')
+              .update({
+                subscription_tier: subscriptionTier,
+                is_premium: isPremium,
+                active_plan_id: planId,
+                updated_at: new Date().toISOString(),
+              })
+              .or(`user_id.eq.${userId},id.eq.${userId}`);
+            if (!profErr) {
+              persisted = true;
+            }
+          } catch {}
         }
+
+        if (isPremium && transactionId) {
+          try {
+            await supabase.from('payments').upsert(
+              {
+                user_id: userId,
+                revenuecat_original_transaction_id: transactionId,
+                product_id: productId || null,
+                plan_name: subscriptionTier,
+                amount_paise: amountPaise,
+                currency,
+                status: 'success',
+              },
+              { onConflict: 'revenuecat_original_transaction_id' }
+            );
+          } catch {}
+        }
+
+        // 3. Optional server verification endpoint (service_role) when ADMIN_API_BASE_URL is configured
+        if (ADMIN_API_BASE_URL) {
+          try {
+            const { data: sessionData } = await supabase.auth.getSession();
+            const token = sessionData?.session?.access_token;
+            if (token) {
+              const res = await fetch(`${ADMIN_API_BASE_URL.replace(/\/$/, '')}/api/subscription/sync`, {
+                method: 'POST',
+                headers: {
+                  'Content-Type': 'application/json',
+                  Authorization: `Bearer ${token}`,
+                },
+                body: JSON.stringify({
+                  transactionId,
+                  productId,
+                  planName: subscriptionTier,
+                  amountPaise,
+                  currency,
+                }),
+              });
+              if (res.ok) persisted = true;
+            }
+          } catch {}
+        }
+
+        return persisted;
+      },
+
+      syncSubscriptionStatus: async (userId: string) => {
+        if (!userId) {
+          return { isPremium: false, subscriptionTier: 'Free', activePlanId: 'plan_free' };
+        }
+
+        set({ subscriptionSyncStatus: 'syncing' });
+
+        let resolved: { isPremium: boolean; subscriptionTier: string; activePlanId: string } | null = null;
+        let hadNetworkSuccess = false;
+
+        try {
+          const [rcResult, profileResult, paymentResult] = await Promise.allSettled([
+            (async () => {
+              await loginRevenueCat(userId);
+              return await getRevenueCatCustomerInfo(userId);
+            })(),
+            isSupabaseConfigured()
+              ? supabase
+                  .from('profiles')
+                  .select('is_premium, subscription_tier, active_plan_id')
+                  .or(`user_id.eq.${userId},id.eq.${userId}`)
+                  .maybeSingle()
+              : Promise.resolve({ data: null, error: null }),
+            isSupabaseConfigured()
+              ? supabase
+                  .from('payments')
+                  .select('plan_name, product_id, status, created_at')
+                  .eq('user_id', userId)
+                  .in('status', ['success', 'completed', 'succeeded'])
+                  .order('created_at', { ascending: false })
+                  .limit(1)
+                  .maybeSingle()
+              : Promise.resolve({ data: null, error: null }),
+          ]);
+
+          // Check native RevenueCat first when non-null CustomerInfo returned
+          if (rcResult.status === 'fulfilled' && rcResult.value) {
+            hadNetworkSuccess = true;
+            const rcSub = resolveSubscriptionFromCustomerInfo(rcResult.value);
+            if (rcSub.isPremium) {
+              resolved = {
+                isPremium: true,
+                subscriptionTier: rcSub.subscriptionTier,
+                activePlanId: rcSub.activePlanId,
+              };
+            } else if (rcSub.isExpired) {
+              resolved = { isPremium: false, subscriptionTier: 'Free', activePlanId: 'plan_free' };
+            }
+          }
+
+          // Inspect authoritative Supabase profile row
+          if (!resolved && profileResult.status === 'fulfilled' && !(profileResult.value as any)?.error) {
+            hadNetworkSuccess = true;
+            const prof = (profileResult.value as any)?.data;
+            if (prof) {
+              const isPrem = Boolean(prof.is_premium);
+              if (isPrem) {
+                const canonical = mapPlanNameToCanonical(
+                  prof.active_plan_id || prof.subscription_tier,
+                  true
+                );
+                resolved = {
+                  isPremium: true,
+                  subscriptionTier: prof.subscription_tier || canonical.subscriptionTier,
+                  activePlanId: prof.active_plan_id || canonical.activePlanId,
+                };
+              }
+            }
+          }
+
+          // Fallback check verified successful payment ledger row (recovers if prior client trigger blocked profile UPDATE)
+          if (!resolved && paymentResult.status === 'fulfilled' && !(paymentResult.value as any)?.error) {
+            hadNetworkSuccess = true;
+            const latestPayment = (paymentResult.value as any)?.data;
+            if (latestPayment) {
+              const mapped = mapPlanNameToCanonical(
+                latestPayment.product_id || latestPayment.plan_name,
+                true
+              );
+              if (mapped.isPremium) {
+                resolved = mapped;
+                // Heal profile row asynchronously via backend sync
+                get().persistSubscriptionToBackend({
+                  userId,
+                  planId: mapped.activePlanId,
+                  subscriptionTier: mapped.subscriptionTier,
+                  isPremium: true,
+                }).catch(() => {});
+              }
+            }
+          }
+
+          // Optional server verification endpoint check
+          if (!resolved && ADMIN_API_BASE_URL && isSupabaseConfigured()) {
+            try {
+              const { data: sessData } = await supabase.auth.getSession();
+              const token = sessData?.session?.access_token;
+              if (token) {
+                const res = await fetch(`${ADMIN_API_BASE_URL.replace(/\/$/, '')}/api/subscription/sync`, {
+                  headers: { Authorization: `Bearer ${token}` },
+                });
+                if (res.ok) {
+                  hadNetworkSuccess = true;
+                  const srv = await res.json();
+                  if (srv && typeof srv.isPremium === 'boolean') {
+                    resolved = {
+                      isPremium: srv.isPremium,
+                      subscriptionTier: srv.subscriptionTier || 'Free',
+                      activePlanId: srv.activePlanId || 'plan_free',
+                    };
+                  }
+                }
+              }
+            } catch {}
+          }
+
+          if (resolved) {
+            set({
+              isPremium: resolved.isPremium,
+              subscriptionTier: resolved.subscriptionTier,
+              activePlanId: resolved.activePlanId,
+              subscriptionSyncStatus: 'synced',
+            });
+            return resolved;
+          }
+
+          if (hadNetworkSuccess) {
+            const freeState = { isPremium: false, subscriptionTier: 'Free', activePlanId: 'plan_free' };
+            set({ ...freeState, subscriptionSyncStatus: 'synced' });
+            return freeState;
+          }
+        } catch (err) {
+          console.warn('[syncSubscriptionStatus] warning:', err);
+        }
+
+        // Network/backend unavailable: never overwrite DB, preserve existing state and surface error status
+        const cur = get();
+        set({ subscriptionSyncStatus: 'error' });
+        return {
+          isPremium: cur.isPremium,
+          subscriptionTier: cur.subscriptionTier,
+          activePlanId: cur.activePlanId,
+        };
+      },
+
+      setPremium: (status) => {
+        const curTier = get().subscriptionTier;
+        const curPlanId = get().activePlanId;
+        const canonical = status
+          ? mapPlanNameToCanonical(curPlanId !== 'plan_free' ? curPlanId : curTier, true)
+          : { isPremium: false, subscriptionTier: 'Free', activePlanId: 'plan_free' };
+        set({
+          isPremium: status,
+          subscriptionTier: canonical.subscriptionTier,
+          activePlanId: canonical.activePlanId,
+        });
       },
       setSubscriptionTier: (tier) => {
-        const isPrem = tier !== 'Free' && !tier.toLowerCase().includes('free');
-        const activePlanId = tier.includes('Annual')
-          ? 'plan_pro_annual'
-          : tier.includes('Monthly')
-          ? 'plan_pro_monthly'
-          : tier.includes('Lifetime')
-          ? 'plan_lifetime'
-          : 'plan_free';
-        set({ subscriptionTier: tier, isPremium: isPrem, activePlanId });
-        const user = get().user;
-        if (user?.id && isSupabaseConfigured()) {
-          void supabase
-            .from('profiles')
-            .update({
-              subscription_tier: tier,
-              is_premium: isPrem,
-              active_plan_id: activePlanId,
-              updated_at: new Date().toISOString(),
-            })
-            .eq('id', user.id);
-        }
+        const canonical = mapPlanNameToCanonical(tier, !tier.toLowerCase().includes('free'));
+        set({
+          subscriptionTier: tier.includes('Starter') ? 'Free Starter' : canonical.subscriptionTier,
+          isPremium: canonical.isPremium,
+          activePlanId: canonical.activePlanId,
+        });
       },
       setPaymentOrderId: (orderId) => set({ paymentOrderId: orderId }),
       setHasSeenAppTour: (seen) => set({ hasSeenAppTour: seen }),
 
-      toggleStretch: (index) => {
+      toggleStretch: (index, targetDateStr) => {
         const todayStr = getLocalTodayDateStr();
+        const effectiveDate = targetDateStr || todayStr;
         const byDate = { ...(get().completedStretchesByDate || {}) };
-        const currentToday = byDate[todayStr] || [];
-        const exists = currentToday.includes(index);
-        const updatedToday = exists
-          ? currentToday.filter((i) => i !== index)
-          : [...currentToday, index];
+        const currentForDate = byDate[effectiveDate] || [];
+        const exists = currentForDate.includes(index);
+        const updatedForDate = exists
+          ? currentForDate.filter((i) => i !== index)
+          : [...currentForDate, index];
 
-        byDate[todayStr] = updatedToday;
+        byDate[effectiveDate] = updatedForDate;
 
         set({
           completedStretchesByDate: byDate,
-          completedStretches: updatedToday,
+          ...(effectiveDate === todayStr ? { completedStretches: updatedForDate } : {}),
         });
 
-        if (!exists) {
+        if (!exists && effectiveDate === todayStr) {
           get().checkAndUpdateDailyStreak();
         }
         get().checkBadges();
@@ -1622,8 +1911,8 @@ export const useAppStore = create<AppState>()(
             .upsert(
               {
                 user_id: user.id,
-                log_date: todayStr,
-                completed_stretches: updatedToday,
+                log_date: effectiveDate,
+                completed_stretches: updatedForDate,
               },
               { onConflict: 'user_id,log_date' }
             )
@@ -1631,18 +1920,21 @@ export const useAppStore = create<AppState>()(
         }
       },
 
-      markStretchComplete: (index) => {
+      markStretchComplete: (index, targetDateStr) => {
         const todayStr = getLocalTodayDateStr();
+        const effectiveDate = targetDateStr || todayStr;
         const byDate = { ...(get().completedStretchesByDate || {}) };
-        const currentToday = byDate[todayStr] || [];
-        if (!currentToday.includes(index)) {
-          const updatedToday = [...currentToday, index];
-          byDate[todayStr] = updatedToday;
+        const currentForDate = byDate[effectiveDate] || [];
+        if (!currentForDate.includes(index)) {
+          const updatedForDate = [...currentForDate, index];
+          byDate[effectiveDate] = updatedForDate;
           set({
             completedStretchesByDate: byDate,
-            completedStretches: updatedToday,
+            ...(effectiveDate === todayStr ? { completedStretches: updatedForDate } : {}),
           });
-          get().checkAndUpdateDailyStreak();
+          if (effectiveDate === todayStr) {
+            get().checkAndUpdateDailyStreak();
+          }
           get().checkBadges();
 
           const user = get().user;
@@ -1652,8 +1944,8 @@ export const useAppStore = create<AppState>()(
               .upsert(
                 {
                   user_id: user.id,
-                  log_date: todayStr,
-                  completed_stretches: updatedToday,
+                  log_date: effectiveDate,
+                  completed_stretches: updatedForDate,
                 },
                 { onConflict: 'user_id,log_date' }
               )
@@ -1769,25 +2061,26 @@ export const useAppStore = create<AppState>()(
         const password = pendingRegistration?.password || 'GoTallSecure2026';
 
         let userId = `user-${Date.now()}`;
-        const isFree = planName.toLowerCase().includes('free');
-        const tierName = isFree
-          ? 'Free'
-          : planName.includes('Annual')
-          ? 'Pro Annual'
-          : planName.includes('Monthly')
-          ? 'Pro Monthly'
-          : planName.includes('Lifetime')
-          ? 'Lifetime VIP'
-          : 'Free';
-        const activePlanId = isFree
-          ? 'plan_free'
-          : planName.includes('Annual')
-          ? 'plan_pro_annual'
-          : planName.includes('Monthly')
-          ? 'plan_pro_monthly'
-          : planName.includes('Lifetime')
-          ? 'plan_lifetime'
-          : 'plan_free';
+        const canonical = mapPlanNameToCanonical(planName, !planName.toLowerCase().includes('free'));
+        const isFree = !canonical.isPremium;
+        const tierName = canonical.subscriptionTier;
+        const activePlanId = canonical.activePlanId;
+        const productId =
+          activePlanId === 'plan_lifetime'
+            ? 'lifetime'
+            : activePlanId === 'plan_pro_annual'
+            ? 'yearly'
+            : activePlanId === 'plan_pro_monthly'
+            ? 'monthly'
+            : undefined;
+        const amountCents =
+          activePlanId === 'plan_lifetime'
+            ? 14999
+            : activePlanId === 'plan_pro_annual'
+            ? 5999
+            : activePlanId === 'plan_pro_monthly'
+            ? 999
+            : 0;
 
         const trajectory = quizData ? calculateTarget(quizData) : null;
 
@@ -1821,8 +2114,11 @@ export const useAppStore = create<AppState>()(
               }
             }
 
+            // Bind RevenueCat to stable userId
+            await loginRevenueCat(userId).catch(() => {});
+
             // Sync user profile in Supabase with full clinical biometrics
-            await supabase.from('profiles').upsert({
+            const { error: upsertErr } = await supabase.from('profiles').upsert({
               id: userId,
               user_id: userId,
               email,
@@ -1837,22 +2133,27 @@ export const useAppStore = create<AppState>()(
               father_height: quizData?.fatherHeight || 178,
               mother_height: quizData?.motherHeight || 164,
               mid_parental_target: trajectory?.target || 177.5,
-              subscription_tier: tierName,
+              streak_days: 0,
+              subscription_tier: tierName === 'Lifetime VIP' ? 'Pro Annual' : tierName,
               is_premium: !isFree,
               active_plan_id: activePlanId,
               updated_at: new Date().toISOString(),
             });
 
-            // Log payment if paid
-            if (!isFree) {
-              await supabase.from('payments').insert({
-                user_id: userId,
-                revenuecat_original_transaction_id: paymentId,
-                plan_name: planName,
-                amount_paise: planName.includes('Annual') ? 149900 : planName.includes('Quarterly') ? 59900 : 29900,
-                currency: 'INR',
-                status: 'success',
-              });
+            // Persist exact verified subscription via trusted RPC / fallback / API
+            await get().persistSubscriptionToBackend({
+              userId,
+              planId: activePlanId,
+              subscriptionTier: tierName,
+              isPremium: !isFree,
+              transactionId: paymentId,
+              productId,
+              amountPaise: amountCents,
+              currency: 'USD',
+            });
+
+            if (upsertErr) {
+              console.warn('Profile upsert notice:', upsertErr.message);
             }
 
             // Sync authStore cleanly without cyclic dependency
@@ -1886,6 +2187,7 @@ export const useAppStore = create<AppState>()(
           isPremium: !isFree,
           subscriptionTier: tierName,
           activePlanId: activePlanId,
+          subscriptionSyncStatus: 'synced',
           paymentOrderId: paymentId,
           pendingRegistration: null,
         });
@@ -1897,36 +2199,39 @@ export const useAppStore = create<AppState>()(
       },
 
       hydrateUserData: async (userId: string) => {
-        if (!isSupabaseConfigured() || !userId) return;
+        if (!userId) return;
+
+        // 1. Always synchronize authoritative subscription status first (RevenueCat + Supabase)
+        try {
+          await get().syncSubscriptionStatus(userId);
+        } catch (subErr) {
+          console.warn('[hydrateUserData] subscription sync notice:', subErr);
+        }
+
+        if (!isSupabaseConfigured()) return;
 
         try {
-          // 1. Hydrate user profile, biometrics, streak, and tier
+          // 2. Hydrate user profile, biometrics, streak, and last active date
           const { data: profile } = await supabase
             .from('profiles')
             .select('*')
             .or(`user_id.eq.${userId},id.eq.${userId}`)
             .maybeSingle();
 
+          const updates: Partial<AppState> = {};
+          let hydratedLastActive: string | null = null;
+
           if (profile) {
-            const profileUpdates: Partial<AppState> = {};
             if (typeof profile.streak_days === 'number') {
-              profileUpdates.streakDays = Math.max(1, profile.streak_days);
+              updates.streakDays = Math.max(0, profile.streak_days);
             }
             if (profile.last_active_date) {
-              profileUpdates.lastActiveDate = profile.last_active_date;
+              hydratedLastActive = profile.last_active_date;
+              updates.lastActiveDate = profile.last_active_date;
             }
-            if (profile.subscription_tier) {
-              profileUpdates.subscriptionTier = profile.subscription_tier;
-            }
-            if (typeof profile.is_premium === 'boolean') {
-              profileUpdates.isPremium = profile.is_premium;
-            }
-            if (profile.active_plan_id) {
-              profileUpdates.activePlanId = profile.active_plan_id;
-            }
-            // If biometrics exist in profile but not in local store, restore quizData
+            // Restore stature and biometrics so Current Stature is never 'Not Set' on relogin
             if (profile.current_height && (!get().quizData || !get().quizData?.currentHeight)) {
-              profileUpdates.quizData = {
+              updates.quizData = {
                 gender: (profile.gender?.toLowerCase() as 'male' | 'female') || 'male',
                 age: profile.age || 17,
                 currentHeight: Number(profile.current_height),
@@ -1940,19 +2245,42 @@ export const useAppStore = create<AppState>()(
                 motivation: 'Maximize vertical stature and posture',
               };
             }
-            set(profileUpdates);
+            set(updates);
           }
 
-          // 2. Hydrate sleep logs (handling both log_date and logged_date column variations)
-          const { data: dbSleep } = await supabase
-            .from('sleep_logs')
-            .select('*')
-            .eq('user_id', userId)
-            .order('created_at', { ascending: false });
+          // 3. Hydrate sleep logs, daily_logs, meals, achievements, todos in parallel
+          const [sleepRes, dailyRes, mealsRes, badgesRes, todosRes] = await Promise.allSettled([
+            supabase
+              .from('sleep_logs')
+              .select('*')
+              .eq('user_id', userId)
+              .order('created_at', { ascending: false }),
+            supabase
+              .from('daily_logs')
+              .select('log_date, completed_stretches')
+              .eq('user_id', userId),
+            supabase
+              .from('meals')
+              .select('*')
+              .eq('user_id', userId)
+              .order('created_at', { ascending: false }),
+            supabase
+              .from('user_achievements')
+              .select('achievement_id')
+              .eq('user_id', userId),
+            supabase
+              .from('user_todos')
+              .select('*')
+              .eq('user_id', userId)
+              .order('created_at', { ascending: true }),
+          ]);
 
-          if (dbSleep && dbSleep.length > 0) {
-            const mappedSleep: SleepLog[] = dbSleep.map((s: any) => {
+          const activityDates: string[] = [];
+
+          if (sleepRes.status === 'fulfilled' && sleepRes.value.data && sleepRes.value.data.length > 0) {
+            const mappedSleep: SleepLog[] = sleepRes.value.data.map((s: any) => {
               const rawDate = s.logged_date || s.log_date || (s.created_at ? s.created_at.split('T')[0] : getLocalTodayDateStr());
+              if (rawDate) activityDates.push(rawDate);
               return {
                 id: s.id,
                 date: rawDate,
@@ -1967,17 +2295,14 @@ export const useAppStore = create<AppState>()(
             set({ sleepLogs: mappedSleep });
           }
 
-          // 3. Hydrate completed stretches by date from daily_logs
-          const { data: dailyData } = await supabase
-            .from('daily_logs')
-            .select('log_date, completed_stretches')
-            .eq('user_id', userId);
-
-          if (dailyData && dailyData.length > 0) {
+          if (dailyRes.status === 'fulfilled' && dailyRes.value.data && dailyRes.value.data.length > 0) {
             const byDate: Record<string, number[]> = {};
-            dailyData.forEach((row: any) => {
+            dailyRes.value.data.forEach((row: any) => {
               if (row.log_date && Array.isArray(row.completed_stretches)) {
                 byDate[row.log_date] = row.completed_stretches;
+                if (row.completed_stretches.length > 0) {
+                  activityDates.push(row.log_date);
+                }
               }
             });
             const todayStr = getLocalTodayDateStr();
@@ -1987,59 +2312,34 @@ export const useAppStore = create<AppState>()(
             });
           }
 
-          // 4. Hydrate meals
-          const { data: dbMeals } = await supabase
-            .from('meals')
-            .select('*')
-            .eq('user_id', userId)
-            .order('created_at', { ascending: false });
-
-          if (dbMeals && dbMeals.length > 0) {
-            const mappedMeals: LoggedMeal[] = dbMeals.map((m: any) => ({
-              id: m.id,
-              name: m.name,
-              calories: Number(m.calories) || 0,
-              protein: Number(m.protein) || 0,
-              carbs: Number(m.carbs) || 0,
-              fat: Number(m.fat) || 0,
-              category: (m.category as any) || 'Lunch',
-              time: m.created_at
-                ? new Date(m.created_at).toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' })
-                : '12:00 PM',
-              date: m.created_at ? m.created_at.split('T')[0] : getLocalTodayDateStr(),
-            }));
+          if (mealsRes.status === 'fulfilled' && mealsRes.value.data && mealsRes.value.data.length > 0) {
+            const mappedMeals: LoggedMeal[] = mealsRes.value.data.map((m: any) => {
+              const d = m.created_at ? m.created_at.split('T')[0] : getLocalTodayDateStr();
+              activityDates.push(d);
+              return {
+                id: m.id,
+                name: m.name,
+                calories: Number(m.calories) || 0,
+                protein: Number(m.protein) || 0,
+                carbs: Number(m.carbs) || 0,
+                fat: Number(m.fat) || 0,
+                category: (m.category as any) || 'Lunch',
+                time: m.created_at
+                  ? new Date(m.created_at).toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' })
+                  : '12:00 PM',
+                date: d,
+              };
+            });
             set({ meals: mappedMeals });
           }
 
-          // 5. Hydrate water logs into water store
-          try {
-            await useWaterStore.getState().loadToday();
-            const now = new Date();
-            await useWaterStore.getState().loadMonth(now.getFullYear(), now.getMonth() + 1);
-          } catch (waterHydrateErr) {
-            console.warn('[hydrateUserData] Water hydration notice:', waterHydrateErr);
+          if (badgesRes.status === 'fulfilled' && badgesRes.value.data && badgesRes.value.data.length > 0) {
+            set({ unlockedBadgeIds: badgesRes.value.data.map((ua: any) => ua.achievement_id) });
           }
 
-          // 6. Hydrate user achievements
-          const { data: userAchievements } = await supabase
-            .from('user_achievements')
-            .select('achievement_id')
-            .eq('user_id', userId);
-
-          if (userAchievements && userAchievements.length > 0) {
-            set({ unlockedBadgeIds: userAchievements.map((ua: any) => ua.achievement_id) });
-          }
-
-          // 7. Hydrate user todos
-          const { data: dbTodos } = await supabase
-            .from('user_todos')
-            .select('*')
-            .eq('user_id', userId)
-            .order('created_at', { ascending: true });
-
-          if (dbTodos && dbTodos.length > 0) {
+          if (todosRes.status === 'fulfilled' && todosRes.value.data && todosRes.value.data.length > 0) {
             set({
-              todos: dbTodos.map((t: any) => ({
+              todos: todosRes.value.data.map((t: any) => ({
                 id: t.id,
                 title: t.title,
                 category: t.category as any,
@@ -2051,12 +2351,35 @@ export const useAppStore = create<AppState>()(
               })),
             });
           }
+
+          // Recover lastActiveDate from activity logs if profiles.last_active_date wasn't stored
+          if (!hydratedLastActive && activityDates.length > 0) {
+            const latestDate = [...activityDates].sort().pop() || null;
+            if (latestDate) {
+              set({ lastActiveDate: latestDate });
+            }
+          }
+
+          // Hydrate water logs into water store
+          try {
+            await useWaterStore.getState().loadToday();
+            const now = new Date();
+            await useWaterStore.getState().loadMonth(now.getFullYear(), now.getMonth() + 1);
+          } catch (waterHydrateErr) {
+            console.warn('[hydrateUserData] Water hydration notice:', waterHydrateErr);
+          }
+
+          // Reconcile streak expiry & daily todos reset cleanly after cloud hydration
+          get().checkDailyReset();
+          get().syncStreakStatus();
         } catch (err) {
           console.warn('[hydrateUserData] error:', err);
         }
       },
 
       signOut: () => {
+        // Never overwrite or downgrade Supabase subscription fields on signOut!
+        logoutRevenueCat().catch(() => {});
         if (isSupabaseConfigured()) {
           supabase.auth.signOut().catch(() => {});
         }
@@ -2069,6 +2392,7 @@ export const useAppStore = create<AppState>()(
           isPremium: false,
           subscriptionTier: 'Free',
           activePlanId: 'plan_free',
+          subscriptionSyncStatus: 'idle',
           pendingRegistration: null,
         });
       },
@@ -2261,7 +2585,7 @@ export const useAppStore = create<AppState>()(
 
             if (!error && data && data.length > 0) {
               pool = data.map((item: any, idx: number) => ({
-                id: item.id ?? idx,
+                id: item.id !== null && item.id !== undefined && !isNaN(Number(item.id)) ? Number(item.id) : idx + 1,
                 title: item.title,
                 category: (item.category as any) || 'Height Growth',
                 tag: item.tag || 'Clinical Traction',
@@ -2284,9 +2608,8 @@ export const useAppStore = create<AppState>()(
         if (s.isProgramCalibrated && s.biomechanicalProfile) {
           const multiPlan = buildCalibrated6WeekProgram(s.biomechanicalProfile, pool, currentDays);
           const weekPlan = multiPlan[s.selectedViewingWeek || 1]?.plan || {};
-          const activeDay = Object.keys(weekPlan).includes(s.activePlanDay)
-            ? s.activePlanDay
-            : Object.keys(weekPlan)[0] || 'Monday';
+          const matchedDay = resolvePlanDayKey(weekPlan, s.activePlanDay);
+          const activeDay = matchedDay || s.activePlanDay || Object.keys(weekPlan)[0] || 'Monday';
           set({
             weeklyPlan: weekPlan,
             multiWeekPlan: multiPlan,
@@ -2296,12 +2619,14 @@ export const useAppStore = create<AppState>()(
           return;
         }
 
-        const shuffled = [...pool].sort(() => Math.random() - 0.5);
-        const { plan, activeDay } = buildWeeklyPlanSchedule(shuffled, currentDays);
+        // Deterministic schedule building (guarantees consistent daily & weekly routines)
         const multiPlan = buildMultiWeekProgramSchedule(pool, currentDays, 6);
+        const weekPlan = multiPlan[s.selectedViewingWeek || 1]?.plan || buildWeeklyPlanSchedule(pool, currentDays).plan;
+        const matchedDay = resolvePlanDayKey(weekPlan, s.activePlanDay);
+        const activeDay = matchedDay || s.activePlanDay || Object.keys(weekPlan)[0] || 'Monday';
 
         set({
-          weeklyPlan: plan,
+          weeklyPlan: weekPlan,
           multiWeekPlan: multiPlan,
           workoutDaysPerWeek: currentDays,
           activePlanDay: activeDay,
@@ -2324,7 +2649,7 @@ export const useAppStore = create<AppState>()(
           let mappedStretches: StretchExercise[] = [];
           if (stretchesRes.status === 'fulfilled' && stretchesRes.value.data && stretchesRes.value.data.length > 0) {
             mappedStretches = stretchesRes.value.data.map((d: any, idx: number) => ({
-              id: Number(d.id) || idx + 1,
+              id: d.id !== null && d.id !== undefined && !isNaN(Number(d.id)) ? Number(d.id) : idx + 1,
               title: d.title,
               category: (d.category as any) || 'Height Growth',
               tag: d.tag || 'Spine',
@@ -2341,15 +2666,6 @@ export const useAppStore = create<AppState>()(
               media_url: d.media_url,
               media_type: d.media_type || 'image',
             }));
-
-            const currentDays = get().workoutDaysPerWeek || 4;
-            const { plan, activeDay } = buildWeeklyPlanSchedule(mappedStretches, currentDays);
-            const multiPlan = buildMultiWeekProgramSchedule(mappedStretches, currentDays, 6);
-            set({
-              weeklyPlan: plan,
-              multiWeekPlan: multiPlan,
-              activePlanDay: activeDay,
-            });
           }
 
           // 2. Workout Categories
@@ -2460,7 +2776,7 @@ export const useAppStore = create<AppState>()(
               : INITIAL_BADGES,
             mappedCats.length > 0 ? mappedCats : INITIAL_CATEGORIES,
           );
-          // Rebuild the weekly plan from admin-managed live stretches
+          // Rebuild weekly plan cleanly while preserving selected activePlanDay & calibrated schedule
           await get().generateWeeklyPlan();
         } catch (err) {
           console.warn('[Supabase live content fetch warning]:', err);
@@ -2588,6 +2904,7 @@ export const useAppStore = create<AppState>()(
         pendingRegistration: state.pendingRegistration,
         streakDays: state.streakDays,
         lastActiveDate: state.lastActiveDate,
+        lastDailyResetDate: state.lastDailyResetDate,
         completedStretches: state.completedStretches,
         completedStretchesByDate: state.completedStretchesByDate,
         meals: state.meals,
