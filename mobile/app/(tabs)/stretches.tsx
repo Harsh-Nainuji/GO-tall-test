@@ -273,7 +273,7 @@ export default function StretchesScreen() {
   const liveCatalogStretches = useAppStore((state) => state.liveCatalogStretches);
 
   const currentWeekInfo = multiWeekPlan[selectedViewingWeek];
-  const isWeekLocked = selectedViewingWeek > entitlements.maxProgramWeeks;
+  const isWeekPlanLocked = selectedViewingWeek > entitlements.maxProgramWeeks;
   const currentWeekPlan = currentWeekInfo?.plan || weeklyPlan;
 
   // Map calendar selection (`activePlanDay`) reliably to calendar date & schedule split key
@@ -511,7 +511,7 @@ export default function StretchesScreen() {
                   <Text style={styles.weekHeroTitle}>Week {selectedViewingWeek}</Text>
                   <View style={styles.weekBadgeStatus}>
                     <Text style={styles.weekBadgeStatusText}>
-                      {isWeekLocked ? 'Pro Locked' : selectedViewingWeek === currentProgramWeek ? 'Current' : 'Unlocked'}
+                      {isWeekPlanLocked ? 'Pro Locked' : selectedViewingWeek === currentProgramWeek ? 'Current' : 'Unlocked'}
                     </Text>
                   </View>
                 </View>
@@ -578,7 +578,7 @@ export default function StretchesScreen() {
                   {/* 1-Tap Hero "Start Session" Button */}
                   <TouchableOpacity
                     onPress={() => {
-                      if (isWeekLocked) {
+                      if (isWeekPlanLocked) {
                         Haptics.notificationAsync(Haptics.NotificationFeedbackType.Warning).catch(() => {});
                         router.push('/membership' as any);
                         return;
@@ -594,7 +594,7 @@ export default function StretchesScreen() {
                   >
                     <Play size={16} color="#FFFFFF" fill="#FFFFFF" />
                     <Text style={styles.heroStartBtnText}>
-                      {isWeekLocked
+                      {isWeekPlanLocked
                         ? `Unlock Week ${selectedViewingWeek} in Pro`
                         : todayDoneCount === 0
                         ? `Start ${currentDayDisplayName}'s Routine`
@@ -697,7 +697,7 @@ export default function StretchesScreen() {
                   dailyExercises.map((s, index) => {
                     const isDone = activeDateCompleted.includes(Number(s.id));
                     const isAdvancedGated =
-                      isWeekLocked || (s.intensity === 'Advanced' && !entitlements.canAccessAdvancedStretches);
+                      isWeekPlanLocked || (s.intensity === 'Advanced' && !entitlements.canAccessAdvancedStretches);
                     const theme = WORKOUT_CARD_THEMES[index % WORKOUT_CARD_THEMES.length];
                     const durationMins = Math.round(s.durationSeconds / 60);
                     const durationLabel = durationMins > 0 ? `${durationMins} min` : `${s.durationSeconds}s`;

@@ -20,9 +20,11 @@ export enum PAYWALL_RESULT {
  * Entitlement ID: testing_pro
  */
 export const REVENUECAT_API_KEY =
-  process.env.EXPO_PUBLIC_REVENUECAT_KEY ||
-  process.env.NEXT_PUBLIC_REVENUECAT_KEY ||
-  process.env.EXPO_PUBLIC_REVENUECAT_ANDROID_KEY ||
+  (Platform.OS === 'ios'
+    ? process.env.EXPO_PUBLIC_REVENUECAT_IOS_KEY || process.env.EXPO_PUBLIC_REVENUECAT_KEY
+    : Platform.OS === 'android'
+    ? process.env.EXPO_PUBLIC_REVENUECAT_ANDROID_KEY || process.env.EXPO_PUBLIC_REVENUECAT_KEY
+    : process.env.EXPO_PUBLIC_REVENUECAT_KEY || process.env.NEXT_PUBLIC_REVENUECAT_KEY) ||
   'test_dIwffLQDrmrHWCEeHhJKBBnXBYg';
 
 export const ENTITLEMENT_ID = 'testing_pro';
@@ -222,6 +224,7 @@ const MOCK_PACKAGES: any[] = [
   {
     identifier: '$rc_monthly',
     packageType: 'MONTHLY',
+    isMock: true,
     product: {
       identifier: PRODUCT_IDS.MONTHLY,
       description: 'Monthly Protocol - Complete 6-week progressive biomechanical protocol',
@@ -235,6 +238,7 @@ const MOCK_PACKAGES: any[] = [
   {
     identifier: '$rc_annual',
     packageType: 'ANNUAL',
+    isMock: true,
     product: {
       identifier: PRODUCT_IDS.YEARLY,
       description: 'Yearly Plan - Maximum biological millimeter retention (Save 50%)',
@@ -248,6 +252,7 @@ const MOCK_PACKAGES: any[] = [
   {
     identifier: '$rc_lifetime',
     packageType: 'LIFETIME',
+    isMock: true,
     product: {
       identifier: PRODUCT_IDS.LIFETIME,
       description: 'Lifetime VIP Access - One-time payment for permanent protocol access',
@@ -474,7 +479,7 @@ export async function purchaseRevenueCatPackage(
   const prodId = (pkg as any).product?.identifier || PRODUCT_IDS.MONTHLY;
 
   // Test mode or web preview: simulate verified sandbox transaction bound to stableUserId
-  if (!isNativeStoreKey(REVENUECAT_API_KEY) || (pkg as any).identifier?.startsWith('$rc_') || Platform.OS === 'web') {
+  if (!isNativeStoreKey(REVENUECAT_API_KEY) || Boolean((pkg as any).isMock) || Platform.OS === 'web') {
     const resolvedId = stableUserId || `tallgrame_user_${Date.now().toString().slice(-6)}`;
     syncCustomerWithRevenueCatBackend(resolvedId, prodId).catch(() => {});
 

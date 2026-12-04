@@ -139,8 +139,19 @@ export default function MembershipScreen() {
   const persistSubscriptionToBackend = useAppStore((state) => state.persistSubscriptionToBackend);
   const syncSubscriptionStatus = useAppStore((state) => state.syncSubscriptionStatus);
 
+  const normalizeTierCardId = (tierStr: string | undefined, isPremFlag: boolean): string => {
+    if (!isPremFlag) return 'Free';
+    const lower = (tierStr || '').toLowerCase();
+    if (lower.includes('lifetime')) return 'Lifetime VIP';
+    if (lower.includes('annual') || lower.includes('yearly')) return 'Pro Annual';
+    if (lower.includes('monthly')) return 'Pro Monthly';
+    return 'Pro Monthly';
+  };
+
   const [plans, setPlans] = useState<PlanDetails[]>(DEFAULT_PLANS);
-  const [selectedPlanId, setSelectedPlanId] = useState<string>(subscriptionTier);
+  const [selectedPlanId, setSelectedPlanId] = useState<string>(
+    normalizeTierCardId(subscriptionTier, isPremium)
+  );
   const [successBanner, setSuccessBanner] = useState<string | null>(null);
   const [isLoading, setIsLoading] = useState(false);
   const [packages, setPackages] = useState<any[]>([]);
@@ -169,8 +180,8 @@ export default function MembershipScreen() {
   };
 
   useEffect(() => {
-    setSelectedPlanId(subscriptionTier);
-  }, [subscriptionTier]);
+    setSelectedPlanId(normalizeTierCardId(subscriptionTier, isPremium));
+  }, [subscriptionTier, isPremium]);
 
   useEffect(() => {
     if (user?.id) {
@@ -282,13 +293,68 @@ export default function MembershipScreen() {
         return;
       }
 
-      const plan = plans.find((p) => p.id === selectedPlanId);
+      const plan = plans.find((p) => p.id === selectedPlanId) ||
+        plans.find((p) => p.id === normalizeTierCardId(selectedPlanId, true));
+      let availablePackages = packages;
+      if (!availablePackages || availablePackages.length === 0) {
+        const refreshedOffering = await getRevenueCatOfferings().catch(() => null);
+        availablePackages = refreshedOffering?.availablePackages || [];
+        if (availablePackages.length > 0) {
+          setPackages(availablePackages);
+        }
+      }
+
+      const matchPackageForCard = (cardId: string, pkgs: any[]) => {
+        if (!Array.isArray(pkgs) || pkgs.length === 0) return null;
+        return (
+          pkgs.find((p: any) => {
+            const prodId = String(p?.product?.identifier || '').toLowerCase();
+            const pkgId = String(p?.identifier || '').toLowerCase();
+            const pkgType = String(p?.packageType || '').toUpperCase();
+            if (cardId === 'Pro Annual') {
+              return (
+                pkgType === 'ANNUAL' ||
+                prodId.includes('annual') ||
+                prodId.includes('yearly') ||
+                pkgId.includes('annual') ||
+                pkgId.includes('yearly')
+              );
+            }
+            if (cardId === 'Lifetime VIP') {
+              return (
+                pkgType === 'LIFETIME' ||
+                prodId.includes('lifetime') ||
+                pkgId.includes('lifetime')
+              );
+            }
+            return (
+              pkgType === 'MONTHLY' ||
+              prodId.includes('monthly') ||
+              pkgId.includes('monthly')
+            );
+          }) || null
+        );
+      };
+
       const pkgToBuy =
-        packages.find(
-          (p: any) =>
-            p.product?.identifier === plan?.productId ||
-            p.identifier.toLowerCase().includes(plan?.productId || '')
-        ) || packages[0];
+        matchPackageForCard(selectedPlanId, availablePackages) || {
+          identifier:
+            selectedPlanId === 'Pro Annual'
+              ? '$rc_annual'
+              : selectedPlanId === 'Lifetime VIP'
+              ? '$rc_lifetime'
+              : '$rc_monthly',
+          packageType:
+            selectedPlanId === 'Pro Annual'
+              ? 'ANNUAL'
+              : selectedPlanId === 'Lifetime VIP'
+              ? 'LIFETIME'
+              : 'MONTHLY',
+          isMock: availablePackages.length === 0,
+          product: {
+            identifier: plan?.productId || PRODUCT_IDS.MONTHLY,
+          },
+        };
 
       if (pkgToBuy) {
         if (user?.id) {
@@ -296,20 +362,18 @@ export default function MembershipScreen() {
         }
         const res = await purchaseRevenueCatPackage(pkgToBuy, user?.id);
         if (res.success) {
-          const canonicalTier = selectedPlanId;
+          const canonicalTier = normalizeTierCardId(selectedPlanId, true);
           const planId =
-            selectedPlanId === 'Pro Monthly'
+            canonicalTier === 'Pro Monthly'
               ? 'plan_pro_monthly'
-              : selectedPlanId === 'Pro Annual'
+              : canonicalTier === 'Pro Annual'
               ? 'plan_pro_annual'
-              : selectedPlanId === 'Lifetime VIP'
-              ? 'plan_lifetime'
-              : 'plan_free';
+              : 'plan_lifetime';
 
           const amountPaise =
-            selectedPlanId === 'Pro Annual'
+            canonicalTier === 'Pro Annual'
               ? 5999
-              : selectedPlanId === 'Lifetime VIP'
+              : canonicalTier === 'Lifetime VIP'
               ? 14999
               : 999;
 
@@ -324,6 +388,9 @@ export default function MembershipScreen() {
             activePlanId: planId,
           });
 
+          // Ensure Week 1..6 & live catalog entitlements unlock right away
+          useAppStore.getState().fetchLiveContent().catch(() => {});
+
           // Update user profile and record payment in database via trusted RPC / fallback / API
           if (user?.id && isSupabaseConfigured()) {
             await persistSubscriptionToBackend({
@@ -332,7 +399,7 @@ export default function MembershipScreen() {
               subscriptionTier: canonicalTier,
               isPremium: true,
               transactionId: txnId,
-              productId: plan?.productId,
+              productId: plan?.productId || pkgToBuy.product?.identifier,
               amountPaise,
               currency: 'USD',
             });
@@ -341,7 +408,7 @@ export default function MembershipScreen() {
           }
 
           Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success).catch(() => {});
-          setSuccessBanner(`VIP Unlocked: ${plan?.name || canonicalTier}!`);
+          setSuccessBanner(`Plan Activated: ${plan?.name || canonicalTier}!`);
           setTimeout(() => setSuccessBanner(null), 3500);
           setIsLoading(false);
           return;
@@ -363,11 +430,7 @@ export default function MembershipScreen() {
   };
 
   const isCurrentActive =
-    selectedPlanId === subscriptionTier ||
-    (selectedPlanId === 'Pro Annual' && subscriptionTier.includes('Annual')) ||
-    (selectedPlanId === 'Pro Monthly' && subscriptionTier.includes('Monthly')) ||
-    (selectedPlanId === 'Lifetime VIP' && subscriptionTier.includes('Lifetime')) ||
-    (selectedPlanId === 'Free' && !isPremium);
+    selectedPlanId === normalizeTierCardId(subscriptionTier, isPremium);
 
   const formatPaymentDate = (dateStr: string) => {
     try {
@@ -497,10 +560,7 @@ export default function MembershipScreen() {
           <View style={styles.plansList}>
             {plans.map((plan, index) => {
               const isSelected = selectedPlanId === plan.id;
-              const isCurrent =
-                subscriptionTier === plan.name ||
-                subscriptionTier === plan.id ||
-                (plan.id === 'Free' && !isPremium);
+              const isCurrent = plan.id === normalizeTierCardId(subscriptionTier, isPremium);
 
               return (
                 <Animated.View

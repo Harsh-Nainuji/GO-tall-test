@@ -7,6 +7,7 @@ import { classifyBiomechanicalArchetype, buildCalibrated6WeekProgram, Biomechani
 import { getLocalTodayDateStr } from './dates';
 import { computeNextStreakOnActivity, evaluateStreakExpiry } from './streak';
 import { resolvePlanDayKey } from './stretch-schedule';
+import { resolvePlanEntitlements } from './entitlements';
 import {
   loginRevenueCat,
   logoutRevenueCat,
@@ -1684,6 +1685,15 @@ export const useAppStore = create<AppState>()(
               { onConflict: 'revenuecat_original_transaction_id' }
             );
           } catch {}
+        } else if (!isPremium) {
+          // Ensure an explicit user downgrade to Free isn't undone by historical payment rows
+          try {
+            await supabase
+              .from('payments')
+              .update({ status: 'downgraded' })
+              .eq('user_id', userId)
+              .in('status', ['success', 'completed', 'succeeded']);
+          } catch {}
         }
 
         // 3. Optional server verification endpoint (service_role) when ADMIN_API_BASE_URL is configured
@@ -1733,7 +1743,7 @@ export const useAppStore = create<AppState>()(
             isSupabaseConfigured()
               ? supabase
                   .from('profiles')
-                  .select('is_premium, subscription_tier, active_plan_id')
+                  .select('is_premium, subscription_tier, active_plan_id, updated_at')
                   .or(`user_id.eq.${userId},id.eq.${userId}`)
                   .maybeSingle()
               : Promise.resolve({ data: null, error: null }),
@@ -1765,20 +1775,29 @@ export const useAppStore = create<AppState>()(
           }
 
           // Inspect authoritative Supabase profile row
+          const prof =
+            profileResult.status === 'fulfilled' && !(profileResult.value as any)?.error
+              ? (profileResult.value as any)?.data
+              : null;
           if (!resolved && profileResult.status === 'fulfilled' && !(profileResult.value as any)?.error) {
             hadNetworkSuccess = true;
-            const prof = (profileResult.value as any)?.data;
             if (prof) {
               const isPrem = Boolean(prof.is_premium);
               if (isPrem) {
+                // Ignore stale SQL default active_plan_id='plan_free' when subscription_tier is paid
+                const hasSpecificPlanId =
+                  prof.active_plan_id && !String(prof.active_plan_id).toLowerCase().includes('free');
                 const canonical = mapPlanNameToCanonical(
-                  prof.active_plan_id || prof.subscription_tier,
+                  hasSpecificPlanId ? prof.active_plan_id : prof.subscription_tier,
                   true
                 );
                 resolved = {
                   isPremium: true,
-                  subscriptionTier: prof.subscription_tier || canonical.subscriptionTier,
-                  activePlanId: prof.active_plan_id || canonical.activePlanId,
+                  subscriptionTier:
+                    prof.subscription_tier && !String(prof.subscription_tier).toLowerCase().includes('free')
+                      ? prof.subscription_tier
+                      : canonical.subscriptionTier,
+                  activePlanId: canonical.activePlanId,
                 };
               }
             }
@@ -1789,19 +1808,31 @@ export const useAppStore = create<AppState>()(
             hadNetworkSuccess = true;
             const latestPayment = (paymentResult.value as any)?.data;
             if (latestPayment) {
-              const mapped = mapPlanNameToCanonical(
-                latestPayment.product_id || latestPayment.plan_name,
-                true
+              const latestPaymentTs = Date.parse(latestPayment.created_at || '');
+              const profileUpdatedTs = Date.parse(prof?.updated_at || '');
+              const wasExplicitlyDowngradedAfterPayment = Boolean(
+                prof &&
+                  prof.is_premium === false &&
+                  Number.isFinite(latestPaymentTs) &&
+                  Number.isFinite(profileUpdatedTs) &&
+                  profileUpdatedTs > latestPaymentTs + 5000
               );
-              if (mapped.isPremium) {
-                resolved = mapped;
-                // Heal profile row asynchronously via backend sync
-                get().persistSubscriptionToBackend({
-                  userId,
-                  planId: mapped.activePlanId,
-                  subscriptionTier: mapped.subscriptionTier,
-                  isPremium: true,
-                }).catch(() => {});
+
+              if (!wasExplicitlyDowngradedAfterPayment) {
+                const mapped = mapPlanNameToCanonical(
+                  latestPayment.product_id || latestPayment.plan_name,
+                  true
+                );
+                if (mapped.isPremium) {
+                  resolved = mapped;
+                  // Heal profile row asynchronously via backend sync
+                  get().persistSubscriptionToBackend({
+                    userId,
+                    planId: mapped.activePlanId,
+                    subscriptionTier: mapped.subscriptionTier,
+                    isPremium: true,
+                  }).catch(() => {});
+                }
               }
             }
           }
@@ -2134,7 +2165,7 @@ export const useAppStore = create<AppState>()(
               mother_height: quizData?.motherHeight || 164,
               mid_parental_target: trajectory?.target || 177.5,
               streak_days: 0,
-              subscription_tier: tierName === 'Lifetime VIP' ? 'Pro Annual' : tierName,
+              subscription_tier: tierName,
               is_premium: !isFree,
               active_plan_id: activePlanId,
               updated_at: new Date().toISOString(),
@@ -2475,26 +2506,17 @@ export const useAppStore = create<AppState>()(
 
         // If window has elapsed, count is 0 until next question
         const used = hasActiveWindow ? s.aiQuestionsUsedToday : 0;
-        const isPremiumUser = s.isPremium;
-        const tier = s.subscriptionTier;
+        const entitlements = resolvePlanEntitlements(
+          s.activePlanId,
+          s.isPremium,
+          s.subscriptionTier,
+          s.liveCatalogPlans
+        );
 
-        const activePlan = s.liveCatalogPlans?.find((p) => p.id === s.activePlanId) ||
-          s.liveCatalogPlans?.find((p) => s.isPremium ? (p.id.includes('annual') || p.id.includes('monthly') || p.id.includes('lifetime')) : p.id.includes('free'));
-
-        let limit: number;
-        if (activePlan && activePlan.aiChatDailyLimit !== undefined) {
-          limit = activePlan.aiChatDailyLimit === -1 ? 9999 : activePlan.aiChatDailyLimit;
-        } else if (!isPremiumUser) {
-          limit = 5;
-        } else if (tier?.includes('Monthly')) {
-          limit = 20;
-        } else if (tier?.includes('Annual') || tier?.includes('Lifetime')) {
-          limit = 50;
-        } else {
-          limit = 5;
-        }
+        const rawLimit = entitlements.aiChatDailyLimit;
+        const limit = rawLimit === -1 ? 9999 : Math.max(1, rawLimit);
         const remaining = Math.max(0, limit - used);
-        const planName = activePlan?.name || (s.isPremium ? 'Pro Clinical' : 'Free Starter');
+        const planName = entitlements.planName;
 
         let resetCountdown = 'Ready';
         if (hasActiveWindow && s.aiWindowStart) {
@@ -2737,34 +2759,64 @@ export const useAppStore = create<AppState>()(
             set({ livePresetMeals: mappedMeals });
           }
 
-          // 6. Subscription Plans & Quotas (admin-managed from Supabase)
+          // 6. Subscription Plans & Quotas (admin-managed from Supabase, merged with defaults so no tier is lost)
           if (plansRes.status === 'fulfilled' && plansRes.value.data && plansRes.value.data.length > 0) {
-            const mappedPlans: SubscriptionPlanItem[] = plansRes.value.data.map((p: any) => ({
-              id: p.id,
-              name: p.name,
-              tagline: p.tagline || '',
-              priceUsd: Number(p.price_usd) || 0,
-              priceInr: Number(p.price_inr) || 0,
-              interval: p.interval || 'monthly',
-              revenuecatProductId: p.revenuecat_product_id || undefined,
-              badgeLabel: p.badge_label || undefined,
-              badgeColor: p.badge_color || '#0284C7',
-              sortOrder: Number(p.sort_order) || 1,
-              active: p.active !== false,
-              aiChatDailyLimit: p.ai_chat_daily_limit !== undefined ? Number(p.ai_chat_daily_limit) : 5,
-              maxProgramWeeks: p.max_program_weeks !== undefined ? Number(p.max_program_weeks) : 6,
-              canAccessAdvancedStretches: Boolean(p.can_access_advanced_stretches),
-              canAccessAiBiomechanicalCalibration: Boolean(p.can_access_ai_biomechanical_calibration),
-              canAccessSomatotropinSleepSync: Boolean(p.can_access_somatotropin_sleep_sync),
-              canAccessClinicalNutrition: Boolean(p.can_access_clinical_nutrition),
-              canAccessPrioritySupport: Boolean(p.can_access_priority_support),
-              marketingFeatures: Array.isArray(p.marketing_features)
-                ? p.marketing_features
-                : typeof p.marketing_features === 'string'
-                ? JSON.parse(p.marketing_features)
-                : [],
-            }));
-            set({ liveCatalogPlans: mappedPlans });
+            const mappedPlans: SubscriptionPlanItem[] = plansRes.value.data.map((p: any) => {
+              const idLower = String(p.id || '').toLowerCase();
+              const intervalLower = String(p.interval || '').toLowerCase();
+              const isPaidRow = !idLower.includes('free') && intervalLower !== 'free' && Number(p.price_usd) > 0;
+              return {
+                id: p.id,
+                name: p.name,
+                tagline: p.tagline || '',
+                priceUsd: Number(p.price_usd) || 0,
+                priceInr: Number(p.price_inr) || 0,
+                interval: p.interval || 'monthly',
+                revenuecatProductId: p.revenuecat_product_id || undefined,
+                badgeLabel: p.badge_label || undefined,
+                badgeColor: p.badge_color || '#0284C7',
+                sortOrder: Number(p.sort_order) || 1,
+                active: p.active !== false,
+                aiChatDailyLimit: p.ai_chat_daily_limit !== undefined && p.ai_chat_daily_limit !== null
+                  ? Number(p.ai_chat_daily_limit)
+                  : isPaidRow ? 20 : 5,
+                maxProgramWeeks: p.max_program_weeks !== undefined && p.max_program_weeks !== null
+                  ? Number(p.max_program_weeks)
+                  : isPaidRow ? 6 : 2,
+                canAccessAdvancedStretches:
+                  p.can_access_advanced_stretches !== undefined && p.can_access_advanced_stretches !== null
+                    ? Boolean(p.can_access_advanced_stretches)
+                    : isPaidRow,
+                canAccessAiBiomechanicalCalibration:
+                  p.can_access_ai_biomechanical_calibration !== undefined && p.can_access_ai_biomechanical_calibration !== null
+                    ? Boolean(p.can_access_ai_biomechanical_calibration)
+                    : isPaidRow,
+                canAccessSomatotropinSleepSync:
+                  p.can_access_somatotropin_sleep_sync !== undefined && p.can_access_somatotropin_sleep_sync !== null
+                    ? Boolean(p.can_access_somatotropin_sleep_sync)
+                    : isPaidRow,
+                canAccessClinicalNutrition:
+                  p.can_access_clinical_nutrition !== undefined && p.can_access_clinical_nutrition !== null
+                    ? Boolean(p.can_access_clinical_nutrition)
+                    : isPaidRow,
+                canAccessPrioritySupport:
+                  p.can_access_priority_support !== undefined && p.can_access_priority_support !== null
+                    ? Boolean(p.can_access_priority_support)
+                    : false,
+                marketingFeatures: Array.isArray(p.marketing_features)
+                  ? p.marketing_features
+                  : typeof p.marketing_features === 'string'
+                  ? JSON.parse(p.marketing_features)
+                  : [],
+              };
+            });
+            const mergedPlans = [...mappedPlans];
+            DEFAULT_SUBSCRIPTION_PLANS.forEach((def) => {
+              if (!mergedPlans.some((mp) => mp.id === def.id || mp.interval === def.interval)) {
+                mergedPlans.push(def);
+              }
+            });
+            set({ liveCatalogPlans: mergedPlans });
           }
 
           // 6. Populate live catalog — used by stretches tab instead of CLINICAL_STRETCHES.

@@ -132,6 +132,10 @@ export default function ChatScreen() {
   const quizData = useAppStore((state) => state.quizData);
   const user = useAppStore((state) => state.user);
   const persona = getAdvisorPersona(quizData?.gender);
+  const isPremium = useAppStore((state) => state.isPremium);
+  const activePlanId = useAppStore((state) => state.activePlanId);
+  const subscriptionTier = useAppStore((state) => state.subscriptionTier);
+  const liveCatalogPlans = useAppStore((state) => state.liveCatalogPlans);
   const getAiQuota = useAppStore((state) => state.getAiQuota);
   const incrementAiQuestionsUsed = useAppStore((state) => state.incrementAiQuestionsUsed);
 

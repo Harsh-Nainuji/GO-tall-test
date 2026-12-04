@@ -110,6 +110,16 @@ function makeQueryBuilder(table: string) {
         fakeDb.payments.push(pendingInsert);
         return { data: [pendingInsert], error: null };
       }
+      if (pendingUpdate) {
+        fakeDb.payments = fakeDb.payments.map((p) => {
+          const matches =
+            (!filters.user_id || p.user_id === filters.user_id) &&
+            (!filters.status || p.status === filters.status) &&
+            (!filters.in_status || filters.in_status.includes(p.status));
+          return matches ? { ...p, ...pendingUpdate } : p;
+        });
+        return { data: fakeDb.payments, error: null };
+      }
       const rows = fakeDb.payments.filter(
         (p) =>
           (!filters.user_id || p.user_id === filters.user_id) &&
@@ -447,5 +457,64 @@ describe('Subscription persistence, RevenueCat entitlement resolution, and Stret
     useAppStore.getState().toggleStretch(3, '2026-11-28');
     expect(useAppStore.getState().completedStretchesByDate['2026-11-28']).toContain(3);
     expect(useAppStore.getState().completedStretchesByDate[todayStr]).toEqual(expect.arrayContaining([1, 2]));
+  });
+
+  test('Upgrading and downgrading updates getAiQuota and persists downgrade cleanly across sync', async () => {
+    const userId = 'user-switch-1';
+    fakeDb.profiles[userId] = {
+      user_id: userId,
+      is_premium: true,
+      subscription_tier: 'Pro Annual',
+      active_plan_id: 'plan_pro_annual',
+    };
+    fakeDb.payments.push({
+      user_id: userId,
+      plan_name: 'Pro Annual',
+      status: 'success',
+      created_at: new Date().toISOString(),
+    });
+
+    useAppStore.getState().setUser({
+      id: userId,
+      name: 'Switcher',
+      email: 'switch@tallgrame.app',
+      provider: 'email',
+      isLoggedIn: true,
+    });
+
+    // Upgrade Annual -> Lifetime VIP
+    useAppStore.getState().applySubscriptionState({
+      isPremium: true,
+      subscriptionTier: 'Lifetime VIP',
+      activePlanId: 'plan_lifetime',
+    });
+    expect(useAppStore.getState().getAiQuota().limit).toBe(100);
+
+    // Downgrade Lifetime VIP -> Pro Monthly
+    useAppStore.getState().applySubscriptionState({
+      isPremium: true,
+      subscriptionTier: 'Pro Monthly',
+      activePlanId: 'plan_pro_monthly',
+    });
+    expect(useAppStore.getState().getAiQuota().limit).toBe(20);
+
+    // Downgrade Pro Monthly -> Free Starter and verify syncSubscriptionStatus does NOT undo it
+    useAppStore.getState().applySubscriptionState({
+      isPremium: false,
+      subscriptionTier: 'Free Starter',
+      activePlanId: 'plan_free',
+    });
+    await useAppStore.getState().persistSubscriptionToBackend({
+      userId,
+      planId: 'plan_free',
+      subscriptionTier: 'Free Starter',
+      isPremium: false,
+    });
+    expect(useAppStore.getState().getAiQuota().limit).toBe(5);
+
+    await useAppStore.getState().syncSubscriptionStatus(userId);
+    expect(useAppStore.getState().isPremium).toBe(false);
+    expect(useAppStore.getState().activePlanId).toBe('plan_free');
+    expect(useAppStore.getState().getAiQuota().limit).toBe(5);
   });
 });

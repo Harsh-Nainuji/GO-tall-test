@@ -62,8 +62,10 @@ export default function ProfileScreen() {
   const streakDays = useAppStore((state) => state.streakDays);
   const user = useAppStore((state) => state.user);
   const isPremium = useAppStore((state) => state.isPremium);
+  const activePlanId = useAppStore((state) => state.activePlanId);
   const subscriptionTier = useAppStore((state) => state.subscriptionTier) || (isPremium ? 'Pro Monthly' : 'Free');
   const subscriptionSyncStatus = useAppStore((state) => state.subscriptionSyncStatus);
+  const liveCatalogPlans = useAppStore((state) => state.liveCatalogPlans);
   const getAiQuota = useAppStore((state) => state.getAiQuota);
   const signOut = useAppStore((state) => state.signOut);
   const deleteAccount = useAppStore((state) => state.deleteAccount);

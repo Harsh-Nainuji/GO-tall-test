@@ -48,10 +48,10 @@ export default function StatureCalculationGraph({
 
   // SVG Chart Dimensions
   const chartWidth = Math.min(SCREEN_WIDTH - 48, 360);
-  const chartHeight = 200;
-  const paddingLeft = 44;
-  const paddingRight = 24;
-  const paddingTop = 24;
+  const chartHeight = 236;
+  const paddingLeft = 40;
+  const paddingRight = 36;
+  const paddingTop = 20;
   const paddingBottom = 34;
 
   const innerWidth = chartWidth - paddingLeft - paddingRight;
@@ -327,20 +327,26 @@ export default function StatureCalculationGraph({
           />
         </Svg>
 
-        {/* Character Silhouette: Legs start at graph baseline, head reaches projected peak */}
+        {/* Character Silhouette: Larger scaled figure grounded on graph baseline */}
         {(() => {
           const graphBaselineY = paddingTop + innerHeight;
-          const figureHeight = Math.max(70, graphBaselineY - p3.y);
-          const figureWidth = Math.max(40, Math.round(figureHeight * 0.44));
+          const figureHeight = Math.min(
+            innerHeight + 12,
+            Math.max(128, Math.round((graphBaselineY - p3.y) * 1.18))
+          );
+          const figureWidth = Math.max(78, Math.round(figureHeight * 0.62));
           return (
             <View
               style={[
                 styles.characterSilhouetteWrap,
                 {
-                  top: p3.y,
+                  top: Math.max(4, graphBaselineY - figureHeight),
                   height: figureHeight,
                   width: figureWidth,
-                  left: Math.min(chartWidth - figureWidth - 6, Math.max(paddingLeft, p3.x - figureWidth / 2)),
+                  left: Math.min(
+                    chartWidth - figureWidth - 2,
+                    Math.max(paddingLeft, p3.x - figureWidth / 2)
+                  ),
                 },
               ]}
               pointerEvents="none"
