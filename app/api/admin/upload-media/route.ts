@@ -1,5 +1,6 @@
 import { NextResponse } from 'next/server'
 import { createClient } from '@supabase/supabase-js'
+import { verifyAdminApiToken } from '@/lib/admin-auth'
 
 function getSupabaseServerClient() {
   const supabaseUrl =
@@ -16,21 +17,10 @@ function getSupabaseServerClient() {
   })
 }
 
-function verifyAdminToken(request: Request): boolean {
-  const incomingToken = request.headers.get('x-admin-token')?.trim() || ''
-  const validToken = (
-    process.env.ADMIN_API_TOKEN ||
-    process.env.NEXT_PUBLIC_ADMIN_PIN ||
-    'GoTall@Admin2026'
-  ).trim()
-
-  return incomingToken === validToken
-}
-
 const ALLOWED_EXTENSIONS = new Set(['jpg', 'jpeg', 'png', 'webp', 'gif', 'mp4', 'webm'])
 
 export async function POST(request: Request) {
-  if (!verifyAdminToken(request)) {
+  if (!verifyAdminApiToken(request)) {
     return NextResponse.json(
       { error: 'Unauthorized: Invalid or missing x-admin-token header' },
       { status: 401 }

@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import {
   View,
   Text,
@@ -6,6 +6,7 @@ import {
   TouchableOpacity,
   ScrollView,
   StyleSheet,
+  Keyboard,
   KeyboardAvoidingView,
   Platform,
 } from 'react-native';
@@ -47,6 +48,25 @@ export default function PersonalDetailsScreen() {
   const [showPassword, setShowPassword] = useState(false);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const [isAuthModalVisible, setIsAuthModalVisible] = useState(false);
+  const [keyboardHeight, setKeyboardHeight] = useState(0);
+  const scrollViewRef = useRef<any>(null);
+  const emailInputRef = useRef<any>(null);
+  const passwordInputRef = useRef<any>(null);
+
+  useEffect(() => {
+    const showEvent = Platform.OS === 'ios' ? 'keyboardWillShow' : 'keyboardDidShow';
+    const hideEvent = Platform.OS === 'ios' ? 'keyboardWillHide' : 'keyboardDidHide';
+    const showSub = Keyboard.addListener(showEvent, (e) => {
+      setKeyboardHeight(e.endCoordinates?.height || 0);
+    });
+    const hideSub = Keyboard.addListener(hideEvent, () => {
+      setKeyboardHeight(0);
+    });
+    return () => {
+      showSub.remove();
+      hideSub.remove();
+    };
+  }, []);
 
   // Calculate target for summary card
   const trajectory = quizData
@@ -104,9 +124,14 @@ export default function PersonalDetailsScreen() {
           style={{ flex: 1 }}
         >
           <ScrollView
-            contentContainerStyle={styles.scrollContent}
-            showsVerticalScrollIndicator={false}
+            ref={scrollViewRef}
+            contentContainerStyle={[
+              styles.scrollContent,
+              { paddingBottom: Math.max(48, keyboardHeight + 48) },
+            ]}
+            showsVerticalScrollIndicator={true}
             keyboardShouldPersistTaps="handled"
+            automaticallyAdjustKeyboardInsets={true}
           >
             {/* Top Bar */}
             <View style={styles.topNavRow}>
@@ -177,6 +202,9 @@ export default function PersonalDetailsScreen() {
                       placeholderTextColor="#94A3B8"
                       style={styles.input}
                       autoCapitalize="words"
+                      returnKeyType="next"
+                      blurOnSubmit={false}
+                      onSubmitEditing={() => emailInputRef.current?.focus()}
                     />
                   </View>
                 </View>
@@ -187,6 +215,7 @@ export default function PersonalDetailsScreen() {
                   <View style={styles.inputWrap}>
                     <Mail size={18} color="#94A3B8" />
                     <TextInput
+                      ref={emailInputRef}
                       value={email}
                       onChangeText={setEmail}
                       placeholder="alex@example.com"
@@ -195,6 +224,12 @@ export default function PersonalDetailsScreen() {
                       keyboardType="email-address"
                       autoCapitalize="none"
                       autoCorrect={false}
+                      returnKeyType="next"
+                      blurOnSubmit={false}
+                      onFocus={() => {
+                        setTimeout(() => scrollViewRef.current?.scrollTo({ y: 180, animated: true }), 120);
+                      }}
+                      onSubmitEditing={() => passwordInputRef.current?.focus()}
                     />
                   </View>
                 </View>
@@ -205,6 +240,7 @@ export default function PersonalDetailsScreen() {
                   <View style={styles.inputWrap}>
                     <Lock size={18} color="#94A3B8" />
                     <TextInput
+                      ref={passwordInputRef}
                       value={password}
                       onChangeText={setPassword}
                       placeholder="••••••••"
@@ -212,6 +248,11 @@ export default function PersonalDetailsScreen() {
                       style={styles.input}
                       secureTextEntry={!showPassword}
                       autoCapitalize="none"
+                      returnKeyType="done"
+                      onFocus={() => {
+                        setTimeout(() => scrollViewRef.current?.scrollToEnd({ animated: true }), 120);
+                      }}
+                      onSubmitEditing={handleContinue}
                     />
                     <TouchableOpacity
                       onPress={() => setShowPassword(!showPassword)}
@@ -280,9 +321,10 @@ const styles = StyleSheet.create({
     flex: 1,
   },
   scrollContent: {
+    flexGrow: 1,
     paddingHorizontal: 20,
     paddingTop: 8,
-    paddingBottom: 40,
+    paddingBottom: 48,
   },
   topNavRow: {
     flexDirection: 'row',

@@ -47,11 +47,7 @@ CREATE POLICY "Public can view active subscription plans"
 ON public.subscription_plans FOR SELECT
 USING (active = TRUE);
 
--- 2. LINK USER PROFILES TO ACTIVE PLAN
-ALTER TABLE public.profiles
-ADD COLUMN IF NOT EXISTS active_plan_id TEXT REFERENCES public.subscription_plans(id) DEFAULT 'plan_free';
-
--- 3. SEED DEFAULT BASELINE PLANS
+-- 2. SEED DEFAULT BASELINE PLANS FIRST (before adding FK default on existing profiles)
 INSERT INTO public.subscription_plans (
     id, name, tagline, price_usd, price_inr, interval, revenuecat_product_id,
     badge_label, badge_color, sort_order, active,
@@ -190,6 +186,12 @@ ON CONFLICT (id) DO UPDATE SET
     can_access_priority_support = EXCLUDED.can_access_priority_support,
     marketing_features = EXCLUDED.marketing_features,
     updated_at = NOW();
+
+-- 3. LINK USER PROFILES TO ACTIVE PLAN & AI QUOTA COLUMNS
+ALTER TABLE public.profiles
+ADD COLUMN IF NOT EXISTS active_plan_id TEXT REFERENCES public.subscription_plans(id) DEFAULT 'plan_free',
+ADD COLUMN IF NOT EXISTS ai_questions_used INTEGER DEFAULT 0,
+ADD COLUMN IF NOT EXISTS ai_window_start BIGINT DEFAULT 0;
 
 -- 4. SERVER-SIDE SAFE RPC 1: CHECK AI QUOTA (DOES NOT BURN QUOTA)
 CREATE OR REPLACE FUNCTION public.check_user_ai_quota(p_user_id UUID)

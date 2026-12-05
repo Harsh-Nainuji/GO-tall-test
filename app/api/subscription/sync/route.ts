@@ -55,10 +55,10 @@ async function queryRevenueCatSubscriber(userId: string) {
   const rcKey =
     process.env.REVENUECAT_SECRET_KEY ||
     process.env.REVENUECAT_API_KEY ||
-    process.env.EXPO_PUBLIC_REVENUECAT_KEY ||
     ''
 
-  if (!rcKey || rcKey.startsWith('test_')) {
+  // Only RevenueCat REST secret keys (sk_...) can call GET /v1/subscribers securely
+  if (!rcKey || rcKey.startsWith('test_') || rcKey.startsWith('goog_') || rcKey.startsWith('appl_')) {
     return null
   }
 
@@ -113,24 +113,47 @@ export async function GET(request: Request) {
         .maybeSingle(),
     ])
 
-    // 1. Authoritative RevenueCat check if configured with production/REST key
+    // 1. Authoritative RevenueCat check if configured with production/REST secret key
     if (rcSubscriber?.entitlements) {
-      const ent = rcSubscriber.entitlements['testing_pro'] || rcSubscriber.entitlements['pro_access']
       const now = Date.now()
-      const expiresAt = ent?.expires_date ? Date.parse(ent.expires_date) : null
-      const isActive = Boolean(ent && (!expiresAt || expiresAt > now))
+      const activeEntitlement = Object.values(rcSubscriber.entitlements).find((entry: any) => {
+        if (!entry) return false
+        const exp = entry.expires_date ? Date.parse(entry.expires_date) : null
+        return !exp || exp > now
+      }) as any
 
-      if (isActive) {
-        const mapped = mapProductToPlan(ent.product_identifier, profileRes.data?.subscription_tier)
-        await supabase
+      if (activeEntitlement) {
+        const mapped = mapProductToPlan(
+          activeEntitlement.product_identifier,
+          profileRes.data?.subscription_tier
+        )
+        const { data: existingProf } = await supabase
           .from('profiles')
-          .update({
+          .select('id')
+          .or(`user_id.eq.${userId},id.eq.${userId}`)
+          .maybeSingle()
+
+        if (existingProf?.id) {
+          await supabase
+            .from('profiles')
+            .update({
+              is_premium: true,
+              subscription_tier: mapped.subscriptionTier,
+              active_plan_id: mapped.activePlanId,
+              updated_at: new Date().toISOString(),
+            })
+            .eq('id', existingProf.id)
+        } else {
+          await supabase.from('profiles').upsert({
+            id: userId,
+            user_id: userId,
             is_premium: true,
             subscription_tier: mapped.subscriptionTier,
             active_plan_id: mapped.activePlanId,
+            streak_days: 0,
             updated_at: new Date().toISOString(),
           })
-          .or(`user_id.eq.${userId},id.eq.${userId}`)
+        }
 
         return NextResponse.json({ ...mapped, source: 'revenuecat' })
       }
@@ -198,12 +221,15 @@ export async function POST(request: Request) {
   const mapped = mapProductToPlan(productId, planName)
   const supabase = getServiceSupabase()
 
-  // Verify against RevenueCat REST API if live key is present
+  // Verify against RevenueCat REST API if REST secret key is present
   const rcSubscriber = await queryRevenueCatSubscriber(userId)
   if (rcSubscriber?.entitlements) {
-    const ent = rcSubscriber.entitlements['testing_pro'] || rcSubscriber.entitlements['pro_access']
-    const expiresAt = ent?.expires_date ? Date.parse(ent.expires_date) : null
-    const rcValid = Boolean(ent && (!expiresAt || expiresAt > Date.now()))
+    const activeEntitlement = Object.values(rcSubscriber.entitlements).find((entry: any) => {
+      if (!entry) return false
+      const exp = entry.expires_date ? Date.parse(entry.expires_date) : null
+      return !exp || exp > Date.now()
+    })
+    const rcValid = Boolean(activeEntitlement)
     if (!rcValid && mapped.isPremium) {
       return NextResponse.json(
         { error: 'RevenueCat entitlement could not be verified for this subscriber' },
@@ -212,18 +238,47 @@ export async function POST(request: Request) {
     }
   }
 
-  const { error: updateErr } = await supabase
+  const { data: existingProfile } = await supabase
     .from('profiles')
-    .update({
+    .select('id')
+    .or(`user_id.eq.${userId},id.eq.${userId}`)
+    .maybeSingle()
+
+  let writeErr: any = null
+  if (existingProfile?.id) {
+    const { error } = await supabase
+      .from('profiles')
+      .update({
+        is_premium: mapped.isPremium,
+        subscription_tier: mapped.subscriptionTier,
+        active_plan_id: mapped.activePlanId,
+        updated_at: new Date().toISOString(),
+      })
+      .eq('id', existingProfile.id)
+    writeErr = error
+  } else {
+    const { error } = await supabase.from('profiles').upsert({
+      id: userId,
+      user_id: userId,
       is_premium: mapped.isPremium,
       subscription_tier: mapped.subscriptionTier,
       active_plan_id: mapped.activePlanId,
+      streak_days: 0,
       updated_at: new Date().toISOString(),
     })
-    .or(`user_id.eq.${userId},id.eq.${userId}`)
+    writeErr = error
+  }
 
-  if (updateErr) {
-    return NextResponse.json({ error: updateErr.message }, { status: 500 })
+  if (writeErr) {
+    return NextResponse.json({ error: writeErr.message }, { status: 500 })
+  }
+
+  if (!mapped.isPremium) {
+    await supabase
+      .from('payments')
+      .update({ status: 'downgraded' })
+      .eq('user_id', userId)
+      .in('status', ['success', 'completed', 'succeeded'])
   }
 
   if (mapped.isPremium && transactionId) {

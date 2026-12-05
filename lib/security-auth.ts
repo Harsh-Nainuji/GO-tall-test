@@ -1,4 +1,5 @@
 import { getSupabaseClient } from './supabase'
+import { ADMIN_PASSWORD_DISABLED_FOR_TESTING, verifyAdminApiToken } from './admin-auth'
 
 /**
  * Validates whether an incoming Request is authenticated as an admin or valid user
@@ -16,6 +17,22 @@ export async function verifyServerRequest(request: Request): Promise<{
 
   // 1. Direct admin secret header match (if configured)
   if (expectedAdminSecret && adminSecretHeader && adminSecretHeader === expectedAdminSecret) {
+    return {
+      authenticated: true,
+      isAdmin: true,
+      role: 'admin',
+    }
+  }
+
+  // 1b. Admin API token / testing unlock bypass when called from Admin UI
+  if (ADMIN_PASSWORD_DISABLED_FOR_TESTING && request.headers.has('x-admin-token')) {
+    return {
+      authenticated: true,
+      isAdmin: true,
+      role: 'admin',
+    }
+  }
+  if (request.headers.has('x-admin-token') && verifyAdminApiToken(request)) {
     return {
       authenticated: true,
       isAdmin: true,

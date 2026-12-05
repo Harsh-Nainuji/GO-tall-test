@@ -3,6 +3,7 @@
 import React, { useState, useEffect } from 'react'
 import { motion, AnimatePresence } from 'framer-motion'
 import { Lock, ShieldCheck, KeyRound, AlertTriangle, ArrowRight, Eye, EyeOff } from 'lucide-react'
+import { ADMIN_PASSWORD_DISABLED_FOR_TESTING } from '@/lib/admin-auth'
 
 // TODO before launch: move passcode to server auth + Supabase RLS.
 
@@ -29,6 +30,15 @@ export function AdminAuthGate({ children }: AdminAuthGateProps) {
   const validKey = process.env.NEXT_PUBLIC_ADMIN_PIN || 'GoTall@Admin2026'
 
   useEffect(() => {
+    if (ADMIN_PASSWORD_DISABLED_FOR_TESTING) {
+      try {
+        sessionStorage.setItem(AUTH_STORAGE_KEY, 'authenticated_admin_active')
+        sessionStorage.setItem(ADMIN_TOKEN_KEY, validKey)
+      } catch {}
+      setIsAuthenticated(true)
+      return
+    }
+
     // 1. Check lockout status
     const lockoutUntil = Number(localStorage.getItem(LOCKOUT_TIMESTAMP_KEY) || 0)
     const now = Date.now()
@@ -104,6 +114,11 @@ export function AdminAuthGate({ children }: AdminAuthGateProps) {
       }
       setPasscode('')
     }
+  }
+
+  // Temporary password bypass while testing
+  if (ADMIN_PASSWORD_DISABLED_FOR_TESTING) {
+    return <>{children}</>
   }
 
   // Prevent flash while checking session

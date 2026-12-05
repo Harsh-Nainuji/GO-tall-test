@@ -151,6 +151,7 @@ export default function PaywallScreen() {
       // If user selected Free Starter plan, create account immediately without billing
       if (tier === 'free') {
         await completeSubscriptionAndCreateAccount('free_starter', plan.name);
+        useAppStore.getState().fetchLiveContent().catch(() => {});
         setIsProcessing(false);
         setPaymentSuccess(true);
         Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success).catch(() => {});
@@ -185,6 +186,7 @@ export default function PaywallScreen() {
             res.customerInfo?.originalAppUserId ||
             `rc_${Date.now()}`;
           await completeSubscriptionAndCreateAccount(txnId, plan.name);
+          useAppStore.getState().fetchLiveContent().catch(() => {});
           setIsProcessing(false);
           setPaymentSuccess(true);
           Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success).catch(() => {});
@@ -229,6 +231,7 @@ export default function PaywallScreen() {
             res.customerInfo?.originalAppUserId || `rc_restored_${Date.now()}`,
             resolved.subscriptionTier
           );
+          useAppStore.getState().fetchLiveContent().catch(() => {});
           setIsProcessing(false);
           setPaymentSuccess(true);
           Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success).catch(() => {});

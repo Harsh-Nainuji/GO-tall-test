@@ -279,14 +279,13 @@ export default function MembershipScreen() {
           subscriptionTier: 'Free Starter',
           activePlanId: 'plan_free',
         });
-        if (user?.id && isSupabaseConfigured()) {
-          await persistSubscriptionToBackend({
-            userId: user.id,
-            planId: 'plan_free',
-            subscriptionTier: 'Free Starter',
-            isPremium: false,
-          });
-        }
+        await persistSubscriptionToBackend({
+          userId: user?.id || `local_user`,
+          planId: 'plan_free',
+          subscriptionTier: 'Free Starter',
+          isPremium: false,
+        });
+        useAppStore.getState().fetchLiveContent().catch(() => {});
         setIsLoading(false);
         setSuccessBanner('Switched to Free Starter plan.');
         setTimeout(() => setSuccessBanner(null), 3000);
@@ -392,7 +391,7 @@ export default function MembershipScreen() {
           useAppStore.getState().fetchLiveContent().catch(() => {});
 
           // Update user profile and record payment in database via trusted RPC / fallback / API
-          if (user?.id && isSupabaseConfigured()) {
+          if (user?.id) {
             await persistSubscriptionToBackend({
               userId: user.id,
               planId,
@@ -404,7 +403,9 @@ export default function MembershipScreen() {
               currency: 'USD',
             });
 
-            fetchPaymentHistory();
+            if (isSupabaseConfigured()) {
+              fetchPaymentHistory();
+            }
           }
 
           Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success).catch(() => {});

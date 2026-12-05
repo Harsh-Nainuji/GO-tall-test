@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { useEffect, useState } from 'react';
 import {
   Modal,
   View,
@@ -7,9 +7,11 @@ import {
   ScrollView,
   StyleSheet,
   Dimensions,
+  Keyboard,
   KeyboardAvoidingView,
   Platform,
   TouchableWithoutFeedback,
+  useWindowDimensions,
 } from 'react-native';
 import Animated, {
   FadeIn,
@@ -48,12 +50,37 @@ export default function BottomSheet({
   footer,
   testID,
 }: BottomSheetProps) {
+  const { height: windowHeight } = useWindowDimensions();
+  const [keyboardHeight, setKeyboardHeight] = useState(0);
+
+  useEffect(() => {
+    const showEvent = Platform.OS === 'ios' ? 'keyboardWillShow' : 'keyboardDidShow';
+    const hideEvent = Platform.OS === 'ios' ? 'keyboardWillHide' : 'keyboardDidHide';
+    const showSub = Keyboard.addListener(showEvent, (e) => {
+      setKeyboardHeight(e.endCoordinates?.height || 0);
+    });
+    const hideSub = Keyboard.addListener(hideEvent, () => {
+      setKeyboardHeight(0);
+    });
+    return () => {
+      showSub.remove();
+      hideSub.remove();
+    };
+  }, []);
+
   if (!visible) return null;
 
   const handleClose = () => {
+    Keyboard.dismiss();
     haptics.selection();
     onClose();
   };
+
+  // Shrink sheet max height dynamically when the software keyboard is open so scrolling reaches every bottom field
+  const effectiveMaxHeight =
+    keyboardHeight > 0
+      ? Math.min(windowHeight * 0.85, Math.max(240, windowHeight - keyboardHeight - 44))
+      : windowHeight * 0.85;
 
   return (
     <Modal
@@ -64,11 +91,15 @@ export default function BottomSheet({
       statusBarTranslucent
       testID={testID}
     >
-      {/* KeyboardAvoidingView wraps everything so the sheet lifts with the keyboard */}
+      {/* KeyboardAvoidingView + explicit Android keyboard inset keeps the sheet comfortably above the keyboard */}
       <KeyboardAvoidingView
-        behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
-        keyboardVerticalOffset={Platform.OS === 'ios' ? 0 : 24}
-        style={styles.keyboardContainer}
+        behavior={Platform.OS === 'ios' ? 'padding' : undefined}
+        style={[
+          styles.keyboardContainer,
+          Platform.OS === 'android' && keyboardHeight > 0
+            ? { paddingBottom: keyboardHeight }
+            : null,
+        ]}
       >
         {/* Dim overlay — tapping it dismisses the sheet */}
         <TouchableWithoutFeedback onPress={handleClose}>
@@ -83,9 +114,9 @@ export default function BottomSheet({
         <Animated.View
           entering={SlideInDown.duration(350)}
           exiting={SlideOutDown.duration(280)}
-          style={styles.sheetWrapper}
+          style={[styles.sheetWrapper, { maxHeight: effectiveMaxHeight }]}
         >
-          <GlassCard style={styles.sheetCard}>
+          <GlassCard style={[styles.sheetCard, { maxHeight: effectiveMaxHeight }]}>
             {/* Header */}
             {(title || showCloseButton) && (
               <View style={styles.header}>
@@ -112,10 +143,13 @@ export default function BottomSheet({
             {scrollable ? (
               <ScrollView
                 style={styles.scrollArea}
-                contentContainerStyle={styles.scrollContent}
-                showsVerticalScrollIndicator={false}
-                keyboardShouldPersistTaps="always"
-                // iOS 15+: automatically insets content above software keyboard
+                contentContainerStyle={[
+                  styles.scrollContent,
+                  keyboardHeight > 0 ? { paddingBottom: 36 } : null,
+                ]}
+                showsVerticalScrollIndicator={true}
+                nestedScrollEnabled={true}
+                keyboardShouldPersistTaps="handled"
                 automaticallyAdjustKeyboardInsets={true}
               >
                 {children}

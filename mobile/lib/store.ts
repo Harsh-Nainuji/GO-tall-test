@@ -1081,6 +1081,18 @@ export const DEFAULT_SUBSCRIPTION_PLANS: SubscriptionPlanItem[] = [
 const initialSchedule = buildWeeklyPlanSchedule(CLINICAL_STRETCHES, 4);
 const initialMultiWeekPlan = buildMultiWeekProgramSchedule(CLINICAL_STRETCHES, 4, 6);
 
+export interface PendingSubscriptionSync {
+  userId: string;
+  planId: string;
+  subscriptionTier: string;
+  isPremium: boolean;
+  transactionId?: string;
+  productId?: string;
+  amountPaise?: number;
+  currency?: string;
+  updatedAt: number;
+}
+
 interface AppState {
   quizData: QuizData | null;
   isPremium: boolean;
@@ -1089,6 +1101,8 @@ interface AppState {
   activePlanId: string;
   setActivePlanId: (id: string) => void;
   subscriptionSyncStatus: 'idle' | 'syncing' | 'synced' | 'error';
+  pendingSubscriptionSync: PendingSubscriptionSync | null;
+  setPendingSubscriptionSync: (sync: PendingSubscriptionSync | null) => void;
   applySubscriptionState: (sub: {
     isPremium: boolean;
     subscriptionTier: string;
@@ -1246,6 +1260,8 @@ export const useAppStore = create<AppState>()(
       subscriptionTier: 'Free',
       activePlanId: 'plan_free',
       subscriptionSyncStatus: 'idle',
+      pendingSubscriptionSync: null,
+      setPendingSubscriptionSync: (pendingSubscriptionSync) => set({ pendingSubscriptionSync }),
       setActivePlanId: (activePlanId: string) => set({ activePlanId }),
       liveCatalogPlans: DEFAULT_SUBSCRIPTION_PLANS,
       setLiveCatalogPlans: (liveCatalogPlans: SubscriptionPlanItem[]) => set({ liveCatalogPlans }),
@@ -1632,10 +1648,26 @@ export const useAppStore = create<AppState>()(
         amountPaise = 0,
         currency = 'USD',
       }) => {
-        if (!isSupabaseConfigured() || !userId) return false;
+        if (!userId) return false;
+
+        // Queue locally immediately so verified upgrades/purchases are never wiped before backend confirms
+        const queuedSync: PendingSubscriptionSync = {
+          userId,
+          planId,
+          subscriptionTier,
+          isPremium,
+          transactionId,
+          productId,
+          amountPaise,
+          currency,
+          updatedAt: Date.now(),
+        };
+        set({ pendingSubscriptionSync: queuedSync });
+
+        if (!isSupabaseConfigured()) return false;
         let persisted = false;
 
-        // 1. Try SECURITY DEFINER RPC first (bypasses client update trigger securely)
+        // 1. Try SECURITY DEFINER RPC first (bypasses client trigger + upserts profile if missing)
         try {
           const { error: rpcError } = await supabase.rpc('sync_verified_subscription', {
             p_user_id: userId,
@@ -1652,20 +1684,33 @@ export const useAppStore = create<AppState>()(
           }
         } catch {}
 
-        // 2. Fallback: direct profiles update + payments log
+        // 2. Fallback: direct profiles upsert + verification readback (catches trigger rollbacks)
         if (!persisted) {
           try {
-            const { error: profErr } = await supabase
-              .from('profiles')
-              .update({
-                subscription_tier: subscriptionTier,
-                is_premium: isPremium,
-                active_plan_id: planId,
-                updated_at: new Date().toISOString(),
-              })
-              .or(`user_id.eq.${userId},id.eq.${userId}`);
+            const curUser = get().user;
+            const { error: profErr } = await supabase.from('profiles').upsert({
+              id: userId,
+              user_id: userId,
+              email: curUser?.email || undefined,
+              name: curUser?.name || undefined,
+              subscription_tier: subscriptionTier,
+              is_premium: isPremium,
+              active_plan_id: planId,
+              updated_at: new Date().toISOString(),
+            });
             if (!profErr) {
-              persisted = true;
+              const { data: verifyRow } = await supabase
+                .from('profiles')
+                .select('is_premium, active_plan_id')
+                .or(`user_id.eq.${userId},id.eq.${userId}`)
+                .maybeSingle();
+              if (
+                verifyRow &&
+                Boolean(verifyRow.is_premium) === Boolean(isPremium) &&
+                (!isPremium || verifyRow.active_plan_id === planId)
+              ) {
+                persisted = true;
+              }
             }
           } catch {}
         }
@@ -1721,6 +1766,13 @@ export const useAppStore = create<AppState>()(
           } catch {}
         }
 
+        if (persisted) {
+          const curPending = get().pendingSubscriptionSync;
+          if (!curPending || curPending.updatedAt <= queuedSync.updatedAt) {
+            set({ pendingSubscriptionSync: null });
+          }
+        }
+
         return persisted;
       },
 
@@ -1730,6 +1782,31 @@ export const useAppStore = create<AppState>()(
         }
 
         set({ subscriptionSyncStatus: 'syncing' });
+
+        // Flush any un-synced local verified purchase/upgrade BEFORE reading remote state
+        const pendingSync = get().pendingSubscriptionSync;
+        if (pendingSync && pendingSync.userId === userId) {
+          const flushed = await get().persistSubscriptionToBackend({
+            userId: pendingSync.userId,
+            planId: pendingSync.planId,
+            subscriptionTier: pendingSync.subscriptionTier,
+            isPremium: pendingSync.isPremium,
+            transactionId: pendingSync.transactionId,
+            productId: pendingSync.productId,
+            amountPaise: pendingSync.amountPaise,
+            currency: pendingSync.currency,
+          });
+          if (!flushed) {
+            // Preserve the locally verified purchase/upgrade until backend RPC/session catches up
+            const resolvedPending = {
+              isPremium: pendingSync.isPremium,
+              subscriptionTier: pendingSync.subscriptionTier,
+              activePlanId: pendingSync.planId,
+            };
+            set({ ...resolvedPending, subscriptionSyncStatus: 'synced' });
+            return resolvedPending;
+          }
+        }
 
         let resolved: { isPremium: boolean; subscriptionTier: string; activePlanId: string } | null = null;
         let hadNetworkSuccess = false;
@@ -1780,8 +1857,8 @@ export const useAppStore = create<AppState>()(
               ? (profileResult.value as any)?.data
               : null;
           if (!resolved && profileResult.status === 'fulfilled' && !(profileResult.value as any)?.error) {
-            hadNetworkSuccess = true;
             if (prof) {
+              hadNetworkSuccess = true;
               const isPrem = Boolean(prof.is_premium);
               if (isPrem) {
                 // Ignore stale SQL default active_plan_id='plan_free' when subscription_tier is paid
@@ -1805,9 +1882,9 @@ export const useAppStore = create<AppState>()(
 
           // Fallback check verified successful payment ledger row (recovers if prior client trigger blocked profile UPDATE)
           if (!resolved && paymentResult.status === 'fulfilled' && !(paymentResult.value as any)?.error) {
-            hadNetworkSuccess = true;
             const latestPayment = (paymentResult.value as any)?.data;
             if (latestPayment) {
+              hadNetworkSuccess = true;
               const latestPaymentTs = Date.parse(latestPayment.created_at || '');
               const profileUpdatedTs = Date.parse(prof?.updated_at || '');
               const wasExplicitlyDowngradedAfterPayment = Boolean(
@@ -2086,12 +2163,19 @@ export const useAppStore = create<AppState>()(
       },
 
       completeSubscriptionAndCreateAccount: async (paymentId: string, planName: string) => {
-        const { pendingRegistration, quizData } = get();
-        const email = pendingRegistration?.email || 'patient@gotall.app';
-        const name = pendingRegistration?.name || email.split('@')[0];
+        const { pendingRegistration, quizData, user: existingUser } = get();
+        const isExistingLoggedInUser = Boolean(
+          existingUser?.isLoggedIn && existingUser?.id && !pendingRegistration?.email
+        );
+        const email =
+          pendingRegistration?.email ||
+          (isExistingLoggedInUser ? existingUser!.email : 'patient@gotall.app');
+        const name =
+          pendingRegistration?.name ||
+          (isExistingLoggedInUser ? existingUser!.name : email.split('@')[0]);
         const password = pendingRegistration?.password || 'GoTallSecure2026';
 
-        let userId = `user-${Date.now()}`;
+        let userId = isExistingLoggedInUser ? existingUser!.id : `user-${Date.now()}`;
         const canonical = mapPlanNameToCanonical(planName, !planName.toLowerCase().includes('free'));
         const isFree = !canonical.isPremium;
         const tierName = canonical.subscriptionTier;
@@ -2119,29 +2203,44 @@ export const useAppStore = create<AppState>()(
           try {
             let authUserObj: any = null;
             let authSessionObj: any = null;
-            // Register in Supabase Auth
-            const { data: signUpData, error: signUpError } = await supabase.auth.signUp({
-              email,
-              password,
-              options: {
-                data: { display_name: name },
-              },
-            });
 
-            if (signUpData?.user?.id) {
-              userId = signUpData.user.id;
-              authUserObj = signUpData.user;
-              authSessionObj = signUpData.session;
-            } else if (signUpError) {
-              // If already registered, sign in to link session
-              const { data: signInData } = await supabase.auth.signInWithPassword({
+            if (isExistingLoggedInUser) {
+              const { data: sessionData } = await supabase.auth.getSession();
+              authSessionObj = sessionData?.session || null;
+              authUserObj = authSessionObj?.user || null;
+            } else {
+              // Register in Supabase Auth with biometric metadata so DB trigger provisions complete profile
+              const { data: signUpData, error: signUpError } = await supabase.auth.signUp({
                 email,
                 password,
+                options: {
+                  data: {
+                    display_name: name,
+                    gender: quizData?.gender === 'female' ? 'Female' : 'Male',
+                    age: quizData?.age || 17,
+                    current_height: quizData?.currentHeight || 172.4,
+                    predicted_height: trajectory?.target || 182.0,
+                    father_height: quizData?.fatherHeight || 178,
+                    mother_height: quizData?.motherHeight || 164,
+                  },
+                },
               });
-              if (signInData?.user?.id) {
-                userId = signInData.user.id;
-                authUserObj = signInData.user;
-                authSessionObj = signInData.session;
+
+              if (signUpData?.user?.id) {
+                userId = signUpData.user.id;
+                authUserObj = signUpData.user;
+                authSessionObj = signUpData.session;
+              } else if (signUpError) {
+                // If already registered, sign in to link session
+                const { data: signInData } = await supabase.auth.signInWithPassword({
+                  email,
+                  password,
+                });
+                if (signInData?.user?.id) {
+                  userId = signInData.user.id;
+                  authUserObj = signInData.user;
+                  authSessionObj = signInData.session;
+                }
               }
             }
 
@@ -2171,7 +2270,11 @@ export const useAppStore = create<AppState>()(
               updated_at: new Date().toISOString(),
             });
 
-            // Persist exact verified subscription via trusted RPC / fallback / API
+            if (upsertErr) {
+              console.warn('Profile upsert notice:', upsertErr.message);
+            }
+
+            // Persist exact verified subscription via trusted RPC / fallback / API (auto-queues pendingSubscriptionSync if unconfirmed/offline)
             await get().persistSubscriptionToBackend({
               userId,
               planId: activePlanId,
@@ -2182,10 +2285,6 @@ export const useAppStore = create<AppState>()(
               amountPaise: amountCents,
               currency: 'USD',
             });
-
-            if (upsertErr) {
-              console.warn('Profile upsert notice:', upsertErr.message);
-            }
 
             // Sync authStore cleanly without cyclic dependency
             if (authUserObj) {
@@ -2203,15 +2302,17 @@ export const useAppStore = create<AppState>()(
           id: userId,
           email,
           name,
-          provider: 'email',
+          provider: isExistingLoggedInUser ? existingUser!.provider : 'email',
           isLoggedIn: true,
         };
 
-        // Reset any previous user's local logs while preserving freshly submitted quiz data
-        get().resetAccountData(true);
-        try {
-          useWaterStore.getState().resetWaterData();
-        } catch {}
+        // Reset any previous user's local logs only when creating a brand new account
+        if (!isExistingLoggedInUser) {
+          get().resetAccountData(true);
+          try {
+            useWaterStore.getState().resetWaterData();
+          } catch {}
+        }
 
         set({
           user: newUser,
@@ -2223,7 +2324,7 @@ export const useAppStore = create<AppState>()(
           pendingRegistration: null,
         });
 
-        // Hydrate cloud data if any exists
+        // Hydrate cloud logs & live catalog while preserving pendingSubscriptionSync if DB RPC wasn't reachable yet
         await get().hydrateUserData(userId);
 
         return true;
@@ -2953,6 +3054,7 @@ export const useAppStore = create<AppState>()(
         isPremium: state.isPremium,
         subscriptionTier: state.subscriptionTier,
         activePlanId: state.activePlanId,
+        pendingSubscriptionSync: state.pendingSubscriptionSync,
         pendingRegistration: state.pendingRegistration,
         streakDays: state.streakDays,
         lastActiveDate: state.lastActiveDate,

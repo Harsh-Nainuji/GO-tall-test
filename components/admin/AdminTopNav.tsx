@@ -4,6 +4,7 @@ import React from 'react'
 import { motion } from 'framer-motion'
 import { Search, Plus, CheckCircle2, Sparkles, LogOut } from 'lucide-react'
 import { logoutAdminSession } from './AdminAuthGate'
+import { ADMIN_PASSWORD_DISABLED_FOR_TESTING } from '@/lib/admin-auth'
 
 interface AdminTopNavProps {
   title: string
@@ -59,7 +60,7 @@ export function AdminTopNav({
         {/* Database Connected Status Pill */}
         <div className="hidden lg:flex items-center gap-1.5 px-2.5 py-1.5 bg-slate-900 border border-slate-800 rounded-xl text-xs font-medium text-slate-300">
           <span className="w-2 h-2 rounded-full bg-emerald-400 animate-pulse" />
-          <span>Synced</span>
+          <span>{ADMIN_PASSWORD_DISABLED_FOR_TESTING ? 'Testing Mode • Synced' : 'Synced'}</span>
           <CheckCircle2 className="w-3.5 h-3.5 text-emerald-400 ml-0.5" />
         </div>
 
@@ -76,15 +77,17 @@ export function AdminTopNav({
           </motion.button>
         )}
 
-        {/* Secure Admin Logout Button */}
-        <button
-          onClick={logoutAdminSession}
-          className="flex items-center gap-1.5 px-2.5 py-1.5 bg-slate-900 hover:bg-rose-950/60 hover:text-rose-300 border border-slate-800 hover:border-rose-900/60 text-slate-400 text-xs font-semibold rounded-xl transition-all cursor-pointer"
-          title="Sign out of Admin Session"
-        >
-          <LogOut className="w-3.5 h-3.5" />
-          <span className="hidden sm:inline">Sign Out</span>
-        </button>
+        {/* Secure Admin Logout Button (hidden while password is disabled for testing) */}
+        {!ADMIN_PASSWORD_DISABLED_FOR_TESTING && (
+          <button
+            onClick={logoutAdminSession}
+            className="flex items-center gap-1.5 px-2.5 py-1.5 bg-slate-900 hover:bg-rose-950/60 hover:text-rose-300 border border-slate-800 hover:border-rose-900/60 text-slate-400 text-xs font-semibold rounded-xl transition-all cursor-pointer"
+            title="Sign out of Admin Session"
+          >
+            <LogOut className="w-3.5 h-3.5" />
+            <span className="hidden sm:inline">Sign Out</span>
+          </button>
+        )}
       </div>
     </header>
   )

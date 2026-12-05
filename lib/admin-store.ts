@@ -1,6 +1,7 @@
 'use client'
 
-import { useState, useEffect } from 'react'
+import { useState, useEffect, useCallback } from 'react'
+import { getClientAdminHeaders } from './admin-auth'
 
 export interface AchievementBadge {
   id: string
@@ -95,7 +96,9 @@ export interface UserBiometricProfile {
   stretchesCompleted: number
   nutritionLoggedCount: number
   unlockedBadgesCount: number
-  subscriptionTier: 'Free' | 'Pro Monthly' | 'Pro Annual'
+  subscriptionTier: 'Free' | 'Free Starter' | 'Pro Monthly' | 'Pro Annual' | 'Lifetime VIP'
+  isPremium?: boolean
+  activePlanId?: string
   joinDate: string
   lastActive: string
   recentActivity: string
@@ -1297,10 +1300,61 @@ export function useAdminData() {
   const [payments, setPayments] = useState<AdminPayment[]>(INITIAL_PAYMENTS)
   const [isLoaded, setIsLoaded] = useState(false)
 
-  // Load from localStorage on client mount, filtering out legacy mock data
+  const refreshFromSupabase = useCallback(async () => {
+    try {
+      const headers = getClientAdminHeaders()
+      const [syncRes, mealsRes] = await Promise.all([
+        fetch('/api/admin/sync', { headers, cache: 'no-store' }),
+        fetch('/api/admin/meals', { headers, cache: 'no-store' }),
+      ])
+
+      if (syncRes.ok) {
+        const data = await syncRes.json()
+        if (data?.stretches && Array.isArray(data.stretches) && data.stretches.length > 0) {
+          setStretches(data.stretches)
+          try { localStorage.setItem('gotall_admin_stretches', JSON.stringify(data.stretches)) } catch {}
+        }
+        if (data?.categories && Array.isArray(data.categories) && data.categories.length > 0) {
+          setCategories(data.categories)
+          try { localStorage.setItem('gotall_admin_categories', JSON.stringify(data.categories)) } catch {}
+        }
+        if (data?.categoryQuestions && Array.isArray(data.categoryQuestions) && data.categoryQuestions.length > 0) {
+          setCategoryQuestions(data.categoryQuestions)
+          try { localStorage.setItem('gotall_admin_category_questions', JSON.stringify(data.categoryQuestions)) } catch {}
+        }
+        if (data?.badges && Array.isArray(data.badges) && data.badges.length > 0) {
+          setBadges(data.badges)
+          try { localStorage.setItem('gotall_admin_badges', JSON.stringify(data.badges)) } catch {}
+        }
+        if (data?.users && Array.isArray(data.users)) {
+          setUsers(data.users)
+          try { localStorage.setItem('gotall_admin_users', JSON.stringify(data.users)) } catch {}
+        }
+        if (data?.plans && Array.isArray(data.plans) && data.plans.length > 0) {
+          setPlans(data.plans)
+          try { localStorage.setItem('gotall_admin_plans', JSON.stringify(data.plans)) } catch {}
+        }
+        if (data?.payments && Array.isArray(data.payments)) {
+          setPayments(data.payments)
+          try { localStorage.setItem('gotall_admin_payments', JSON.stringify(data.payments)) } catch {}
+        }
+      }
+
+      if (mealsRes.ok) {
+        const mealData = await mealsRes.json()
+        if (mealData?.foods && Array.isArray(mealData.foods) && mealData.foods.length > 0) {
+          setFoods(mealData.foods)
+          try { localStorage.setItem('gotall_admin_foods', JSON.stringify(mealData.foods)) } catch {}
+        }
+      }
+    } catch (err) {
+      console.warn('Could not sync live catalog from Supabase:', err)
+    }
+  }, [])
+
+  // Load from localStorage on client mount, then synchronize continuously with Supabase
   useEffect(() => {
     try {
-      // Check if user has explicitly cleared mock data or if legacy mock data exists
       const savedBadges = localStorage.getItem('gotall_admin_badges')
       const savedStretches = localStorage.getItem('gotall_admin_stretches')
       const savedCategories = localStorage.getItem('gotall_admin_categories')
@@ -1321,90 +1375,55 @@ export function useAdminData() {
       if (savedPlans) setPlans(JSON.parse(savedPlans))
       if (savedPayments) setPayments(JSON.parse(savedPayments))
 
-      // Sync live catalog & CRM data from Supabase database
-      const token = typeof window !== 'undefined' ? sessionStorage.getItem('gotall_admin_token') || 'GoTall@Admin2026' : ''
-      fetch('/api/admin/sync', {
-        headers: { 'x-admin-token': token },
-      })
-        .then((res) => (res.ok ? res.json() : null))
-        .then((data) => {
-          if (!data) return
-          if (data.stretches && Array.isArray(data.stretches) && data.stretches.length > 0) {
-            setStretches(data.stretches)
-            try { localStorage.setItem('gotall_admin_stretches', JSON.stringify(data.stretches)) } catch (e) {}
-          }
-          if (data.categories && Array.isArray(data.categories) && data.categories.length > 0) {
-            setCategories(data.categories)
-            try { localStorage.setItem('gotall_admin_categories', JSON.stringify(data.categories)) } catch (e) {}
-          }
-          if (data.categoryQuestions && Array.isArray(data.categoryQuestions) && data.categoryQuestions.length > 0) {
-            setCategoryQuestions(data.categoryQuestions)
-            try { localStorage.setItem('gotall_admin_category_questions', JSON.stringify(data.categoryQuestions)) } catch (e) {}
-          }
-          if (data.badges && Array.isArray(data.badges) && data.badges.length > 0) {
-            setBadges(data.badges)
-            try { localStorage.setItem('gotall_admin_badges', JSON.stringify(data.badges)) } catch (e) {}
-          }
-          if (data.users && Array.isArray(data.users) && data.users.length > 0) {
-            setUsers(data.users)
-            try { localStorage.setItem('gotall_admin_users', JSON.stringify(data.users)) } catch (e) {}
-          }
-          if (data.plans && Array.isArray(data.plans) && data.plans.length > 0) {
-            setPlans(data.plans)
-            try { localStorage.setItem('gotall_admin_plans', JSON.stringify(data.plans)) } catch (e) {}
-          }
-          if (data.payments && Array.isArray(data.payments) && data.payments.length > 0) {
-            setPayments(data.payments)
-            try { localStorage.setItem('gotall_admin_payments', JSON.stringify(data.payments)) } catch (e) {}
-          }
-        })
-        .catch((err) => console.warn('Could not sync live catalog from Supabase:', err))
+      void refreshFromSupabase()
 
-      // Sync live foods directly from Supabase database
-      fetch('/api/admin/meals', {
-        headers: { 'x-admin-token': token },
-      })
-        .then((res) => (res.ok ? res.json() : null))
-        .then((data) => {
-          if (data?.foods && Array.isArray(data.foods) && data.foods.length > 0) {
-            setFoods(data.foods)
-            try {
-              localStorage.setItem('gotall_admin_foods', JSON.stringify(data.foods))
-            } catch (e) {}
-          } else if (savedFoods) {
-            try {
+      if (savedFoods) {
+        fetch('/api/admin/meals', { headers: getClientAdminHeaders(), cache: 'no-store' })
+          .then((res) => (res.ok ? res.json() : null))
+          .then((data) => {
+            if ((!data?.foods || data.foods.length === 0) && savedFoods) {
               const parsed = JSON.parse(savedFoods)
               if (Array.isArray(parsed) && parsed.length > 0) {
-                // Auto-sync local CSV foods into Supabase now that the table exists!
                 fetch('/api/admin/meals', {
                   method: 'POST',
-                  headers: {
-                    'Content-Type': 'application/json',
-                    'x-admin-token': token,
-                  },
+                  headers: getClientAdminHeaders({ 'Content-Type': 'application/json' }),
                   body: JSON.stringify({ foods: parsed }),
-                }).catch((err) => console.warn('Could not auto-sync local foods to Supabase:', err))
+                }).catch(() => {})
               }
-            } catch (e) {}
-          }
-        })
-        .catch((err) => console.warn('Could not sync live meals from Supabase:', err))
+            }
+          })
+          .catch(() => {})
+      }
     } catch (e) {
       console.warn('Failed reading from localStorage', e)
     } finally {
       setIsLoaded(true)
     }
-  }, [])
+
+    // Auto-refresh on tab focus & background interval so new mobile signups appear immediately
+    const onFocusOrVisible = () => {
+      if (typeof document === 'undefined' || document.visibilityState === 'visible') {
+        void refreshFromSupabase()
+      }
+    }
+    window.addEventListener('focus', onFocusOrVisible)
+    document.addEventListener('visibilitychange', onFocusOrVisible)
+    const interval = setInterval(() => {
+      void refreshFromSupabase()
+    }, 15000)
+
+    return () => {
+      window.removeEventListener('focus', onFocusOrVisible)
+      document.removeEventListener('visibilitychange', onFocusOrVisible)
+      clearInterval(interval)
+    }
+  }, [refreshFromSupabase])
 
   // Auto-save helpers with live Supabase database synchronization
   const syncToSupabase = (entity: string, items: any[]) => {
-    const token = typeof window !== 'undefined' ? sessionStorage.getItem('gotall_admin_token') || 'GoTall@Admin2026' : ''
     fetch('/api/admin/sync', {
       method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-        'x-admin-token': token,
-      },
+      headers: getClientAdminHeaders({ 'Content-Type': 'application/json' }),
       body: JSON.stringify({ entity, items }),
     }).catch((err) => console.warn(`Failed saving ${entity} to Supabase:`, err))
   }
@@ -1448,13 +1467,9 @@ export function useAdminData() {
     } catch (e) {}
 
     // Persist to Supabase live database
-    const token = typeof window !== 'undefined' ? sessionStorage.getItem('gotall_admin_token') || 'GoTall@Admin2026' : ''
     fetch('/api/admin/meals', {
       method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-        'x-admin-token': token,
-      },
+      headers: getClientAdminHeaders({ 'Content-Type': 'application/json' }),
       body: JSON.stringify({ foods: newFoods }),
     }).catch((err) => console.warn('Could not save foods to Supabase:', err))
   }
@@ -1540,6 +1555,7 @@ export function useAdminData() {
     setPlans: savePlans,
     payments,
     setPayments: savePayments,
+    refreshFromSupabase,
     resetToSeeds,
     clearAllData,
     clearDummyData,

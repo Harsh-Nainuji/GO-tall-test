@@ -90,6 +90,7 @@ export const useAuthStore = create<AuthState>((set, get) => ({
               predicted_height: 182.0,
               potential_gain: 9.6,
               growth_plate_status: 'Open (Accelerated)',
+              streak_days: 0,
               subscription_tier: 'Free',
               is_premium: false,
               active_plan_id: 'plan_free',
@@ -154,6 +155,7 @@ export const useAuthStore = create<AuthState>((set, get) => ({
               predicted_height: 182.0,
               potential_gain: 9.6,
               growth_plate_status: 'Open (Accelerated)',
+              streak_days: 0,
               subscription_tier: 'Free',
               is_premium: false,
               active_plan_id: 'plan_free',
@@ -217,6 +219,7 @@ export const useAuthStore = create<AuthState>((set, get) => ({
       subscriptionTier: 'Free',
       activePlanId: 'plan_free',
       subscriptionSyncStatus: 'idle',
+      pendingSubscriptionSync: null,
       pendingRegistration: null,
     });
     set({ session: null, user: null, isLoading: false });

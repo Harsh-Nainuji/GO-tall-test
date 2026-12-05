@@ -298,32 +298,14 @@ export function checkTestingProEntitlement(customerInfo: CustomerInfo | null | u
  */
 export async function syncCustomerWithRevenueCatBackend(
   appUserId: string,
-  tierName?: string
+  _tierName?: string
 ): Promise<boolean> {
-  if (!REVENUECAT_API_KEY) return false;
-  try {
-    const cleanUserId = encodeURIComponent(appUserId || `tallgrame_${Date.now()}`);
-    const url = `https://api.revenuecat.com/v1/subscribers/${cleanUserId}`;
-    
-    // RevenueCat REST API subscriber sync
-    const res = await fetch(url, {
-      method: 'GET',
-      headers: {
-        Authorization: `Bearer ${REVENUECAT_API_KEY}`,
-        'Content-Type': 'application/json',
-        'X-Platform': Platform.OS === 'ios' ? 'ios' : 'android',
-      },
-    });
-
-    if (res.ok) {
-      console.log(`[RevenueCat] Customer ${cleanUserId} verified on dashboard.`);
-      return true;
-    }
-    return false;
-  } catch (err) {
-    console.warn('[RevenueCat] REST API sync notice:', err);
+  // Public client SDK keys (test_/goog_/appl_) are not authorized for REST /v1/subscribers calls;
+  // native Purchases.logIn() registers customers directly when a native store key is present.
+  if (!REVENUECAT_API_KEY || !isNativeStoreKey(REVENUECAT_API_KEY)) {
     return false;
   }
+  return Boolean(appUserId);
 }
 
 /**

@@ -1,5 +1,8 @@
 import { NextResponse } from 'next/server'
 import { createClient } from '@supabase/supabase-js'
+import { verifyAdminApiToken } from '@/lib/admin-auth'
+
+export const dynamic = 'force-dynamic'
 
 function getSupabaseServerClient() {
   const supabaseUrl =
@@ -16,20 +19,9 @@ function getSupabaseServerClient() {
   })
 }
 
-function verifyAdminToken(request: Request): boolean {
-  const incomingToken = request.headers.get('x-admin-token')?.trim() || ''
-  const validToken = (
-    process.env.ADMIN_API_TOKEN ||
-    process.env.NEXT_PUBLIC_ADMIN_PIN ||
-    'GoTall@Admin2026'
-  ).trim()
-
-  return incomingToken === validToken
-}
-
 // GET: Fetch all verified clinical foods from Supabase public.meals
 export async function GET(request: Request) {
-  if (!verifyAdminToken(request)) {
+  if (!verifyAdminApiToken(request)) {
     return NextResponse.json(
       { error: 'Unauthorized: Invalid or missing x-admin-token header' },
       { status: 401 }
@@ -73,7 +65,7 @@ export async function GET(request: Request) {
 
 // POST: Upsert single or bulk food items into Supabase public.meals
 export async function POST(request: Request) {
-  if (!verifyAdminToken(request)) {
+  if (!verifyAdminApiToken(request)) {
     return NextResponse.json(
       { error: 'Unauthorized: Invalid or missing x-admin-token header' },
       { status: 401 }
@@ -132,7 +124,7 @@ export async function POST(request: Request) {
 
 // DELETE: Remove a food item from Supabase public.meals by id
 export async function DELETE(request: Request) {
-  if (!verifyAdminToken(request)) {
+  if (!verifyAdminApiToken(request)) {
     return NextResponse.json(
       { error: 'Unauthorized: Invalid or missing x-admin-token header' },
       { status: 401 }

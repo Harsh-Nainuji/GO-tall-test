@@ -1,16 +1,12 @@
 import { NextResponse } from 'next/server'
 import { createClient } from '@supabase/supabase-js'
+import { verifyAdminApiToken } from '@/lib/admin-auth'
+
+export const dynamic = 'force-dynamic'
 
 export async function GET(request: Request) {
-  // 1. Verify admin token from header x-admin-token
-  const incomingToken = request.headers.get('x-admin-token')?.trim() || ''
-  const validToken = (
-    process.env.ADMIN_API_TOKEN ||
-    process.env.NEXT_PUBLIC_ADMIN_PIN ||
-    'GoTall@Admin2026'
-  ).trim()
-
-  if (!incomingToken || incomingToken !== validToken) {
+  // 1. Verify admin token from header x-admin-token (or testing mode bypass)
+  if (!verifyAdminApiToken(request)) {
     return NextResponse.json(
       { error: 'Unauthorized: Invalid or missing x-admin-token header' },
       { status: 401 }

@@ -2,6 +2,7 @@ import React, { useEffect, useState } from 'react';
 import { View, Text, StyleSheet, Dimensions, Image } from 'react-native';
 import Svg, {
   Path,
+  Polygon,
   Defs,
   LinearGradient,
   Stop,
@@ -34,6 +35,36 @@ interface StatureCalculationGraphProps {
   isInteractive?: boolean;
 }
 
+const CHARACTER_NATURAL_ASPECT = 373 / 668;
+const CHARACTER_TOP_MARGIN_PCT = 0.05;
+const CHARACTER_BOTTOM_MARGIN_PCT = 0.03;
+const CHARACTER_VISIBLE_HEIGHT_PCT = 1 - CHARACTER_TOP_MARGIN_PCT - CHARACTER_BOTTOM_MARGIN_PCT;
+
+export function computeCharacterPlacement(params: {
+  p3X: number;
+  p3Y: number;
+  graphBaselineY: number;
+  chartWidth: number;
+  paddingLeft: number;
+}) {
+  const { p3X, p3Y, graphBaselineY, chartWidth, paddingLeft } = params;
+  const visibleHeight = Math.max(96, graphBaselineY - p3Y);
+  const figureHeight = visibleHeight / CHARACTER_VISIBLE_HEIGHT_PCT;
+  const figureWidth = Math.max(68, figureHeight * CHARACTER_NATURAL_ASPECT);
+  // Align visible top of hair strictly at p3Y and bottom of shoes on graphBaselineY
+  const top = p3Y - figureHeight * CHARACTER_TOP_MARGIN_PCT;
+  const left = Math.min(
+    chartWidth - figureWidth - 2,
+    Math.max(paddingLeft, p3X - figureWidth / 2)
+  );
+  return {
+    top,
+    left,
+    width: figureWidth,
+    height: figureHeight,
+  };
+}
+
 export default function StatureCalculationGraph({
   currentHeight,
   targetHeight,
@@ -46,12 +77,12 @@ export default function StatureCalculationGraph({
   const [displayedHeight, setDisplayedHeight] = useState(currentHeight);
   const [isDone, setIsDone] = useState(false);
 
-  // SVG Chart Dimensions
+  // SVG Chart Dimensions (generous height & top headroom so figure stays large and arrow hits head crown)
   const chartWidth = Math.min(SCREEN_WIDTH - 48, 360);
-  const chartHeight = 236;
-  const paddingLeft = 40;
-  const paddingRight = 36;
-  const paddingTop = 20;
+  const chartHeight = 264;
+  const paddingLeft = 36;
+  const paddingRight = 46;
+  const paddingTop = 40;
   const paddingBottom = 34;
 
   const innerWidth = chartWidth - paddingLeft - paddingRight;
@@ -83,9 +114,30 @@ export default function StatureCalculationGraph({
   const p2 = { x: getX(midAge), y: getY(midStature) };
   const p3 = { x: getX(endAge), y: getY(targetHeight) };
 
-  // Smooth cubic Bézier spline
-  const linePath = `M ${p0.x} ${p0.y} C ${p0.x + 30} ${p0.y}, ${p1.x - 20} ${p1.y}, ${p1.x} ${p1.y} C ${p1.x + 30} ${p1.y - 10}, ${p2.x - 25} ${p2.y}, ${p2.x} ${p2.y} C ${p2.x + 25} ${p2.y}, ${p3.x - 25} ${p3.y}, ${p3.x} ${p3.y}`;
-  const areaPath = `${linePath} L ${p3.x} ${paddingTop + innerHeight} L ${p0.x} ${paddingTop + innerHeight} Z`;
+  // Smooth cubic Bézier spline rising slightly into p3 so arrowhead aligns naturally onto head crown
+  const linePath = `M ${p0.x} ${p0.y} C ${p0.x + 30} ${p0.y}, ${p1.x - 20} ${p1.y}, ${p1.x} ${p1.y} C ${p1.x + 30} ${p1.y - 10}, ${p2.x - 25} ${p2.y}, ${p2.x} ${p2.y} C ${p2.x + 25} ${p2.y}, ${p3.x - 24} ${p3.y + 8}, ${p3.x - 6} ${p3.y + 1}`;
+  const areaPath = `${linePath} L ${p3.x} ${p3.y} L ${p3.x} ${paddingTop + innerHeight} L ${p0.x} ${paddingTop + innerHeight} Z`;
+
+  // Tangent direction into p3 for crisp arrowhead pointing right at top of head
+  const tipX = p3.x;
+  const tipY = p3.y;
+  const arrowAngle = Math.atan2(-1, 18); // upward-right sweep into crown
+  const arrowLen = 11;
+  const wingSpread = 0.52;
+  const ax1 = tipX - arrowLen * Math.cos(arrowAngle - wingSpread);
+  const ay1 = tipY - arrowLen * Math.sin(arrowAngle - wingSpread);
+  const ax2 = tipX - arrowLen * Math.cos(arrowAngle + wingSpread);
+  const ay2 = tipY - arrowLen * Math.sin(arrowAngle + wingSpread);
+  const arrowPoints = `${tipX},${tipY} ${ax1.toFixed(1)},${ay1.toFixed(1)} ${ax2.toFixed(1)},${ay2.toFixed(1)}`;
+
+  const graphBaselineY = paddingTop + innerHeight;
+  const placement = computeCharacterPlacement({
+    p3X: p3.x,
+    p3Y: p3.y,
+    graphBaselineY,
+    chartWidth,
+    paddingLeft,
+  });
 
   // Curve Length approximation for strokeDashoffset animation
   const estimatedPathLength = 480;
@@ -216,6 +268,7 @@ export default function StatureCalculationGraph({
 
       {/* SVG Progressive Area Chart */}
       <View style={styles.chartWrapper}>
+        <View style={{ width: chartWidth, height: chartHeight, position: 'relative' }}>
         <Svg width={chartWidth} height={chartHeight}>
           <Defs>
             {/* Smooth Translucent Gradient Area */}
@@ -307,61 +360,66 @@ export default function StatureCalculationGraph({
             stroke={primaryStroke}
             strokeWidth="2.5"
           />
+        </Svg>
 
-          {/* Pulsing Target Endpoint Halo */}
+        {/* Character Silhouette: Large figure grounded on baseline with top of hair aligned strictly to p3.y */}
+        <View
+          style={[
+            styles.characterSilhouetteWrap,
+            {
+              top: placement.top,
+              height: placement.height,
+              width: placement.width,
+              left: placement.left,
+            },
+          ]}
+          pointerEvents="none"
+        >
+          <Image
+            source={charImg}
+            style={{ width: '100%', height: '100%' }}
+            resizeMode="contain"
+          />
+        </View>
+
+        {/* Foreground Arrowhead & Crown Target Overlay (zIndex 20 so arrow tip is always visible at head top) */}
+        <Svg
+          width={chartWidth}
+          height={chartHeight}
+          style={styles.foregroundArrowSvg}
+          pointerEvents="none"
+        >
+          {/* Pulsing Target Endpoint Halo right at top of head */}
           <AnimatedCircle
             cx={p3.x}
             cy={p3.y}
             fill={pulseColor}
             animatedProps={animatedPulseProps}
           />
-
-          {/* Target Endpoint Solid Core */}
+          {/* Short final tip connector + solid arrowhead terminating at exact crown (p3.x, p3.y) */}
+          <Line
+            x1={p3.x - 16}
+            y1={p3.y + 4}
+            x2={p3.x - 5}
+            y2={p3.y + 1}
+            stroke={primaryStroke}
+            strokeWidth="3.5"
+            strokeLinecap="round"
+          />
+          <Polygon points={arrowPoints} fill={primaryStroke} />
           <SvgCircle
             cx={p3.x}
             cy={p3.y}
-            r="5"
+            r="3.2"
             fill="#FFFFFF"
             stroke={primaryStroke}
-            strokeWidth="3"
+            strokeWidth="2"
           />
         </Svg>
-
-        {/* Character Silhouette: Larger scaled figure grounded on graph baseline */}
-        {(() => {
-          const graphBaselineY = paddingTop + innerHeight;
-          const figureHeight = Math.min(
-            innerHeight + 12,
-            Math.max(128, Math.round((graphBaselineY - p3.y) * 1.18))
-          );
-          const figureWidth = Math.max(78, Math.round(figureHeight * 0.62));
-          return (
-            <View
-              style={[
-                styles.characterSilhouetteWrap,
-                {
-                  top: Math.max(4, graphBaselineY - figureHeight),
-                  height: figureHeight,
-                  width: figureWidth,
-                  left: Math.min(
-                    chartWidth - figureWidth - 2,
-                    Math.max(paddingLeft, p3.x - figureWidth / 2)
-                  ),
-                },
-              ]}
-              pointerEvents="none"
-            >
-              <Image
-                source={charImg}
-                style={{ width: '100%', height: '100%' }}
-                resizeMode="contain"
-              />
-            </View>
-          );
-        })()}
+        </View>
 
         {/* X-Axis Age Labels */}
-        <View style={[styles.xAxisRow, { paddingLeft, paddingRight }]}>
+        <View style={[styles.xAxisRow, { width: chartWidth, paddingLeft, paddingRight }]}>
           {xTicks.map((age) => (
             <Text key={age} style={styles.axisLabel}>
               Age {age}
@@ -464,6 +522,11 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'flex-end',
     zIndex: 10,
+  },
+  foregroundArrowSvg: {
+    position: 'absolute',
+    top: 0,
+    zIndex: 20,
   },
   characterSilhouetteImg: {
     width: 40,

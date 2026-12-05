@@ -43,7 +43,8 @@ export function RevenueCMS({
     let successfulCount = 0
 
     payments.forEach((p) => {
-      if (p.status?.toLowerCase() === 'success' || !p.status) {
+      const statusLower = (p.status || 'success').toLowerCase()
+      if (statusLower === 'success' || statusLower === 'completed' || statusLower === 'succeeded') {
         totalGrossCents += p.amountPaise || 0
         successfulCount++
       }
@@ -52,8 +53,10 @@ export function RevenueCMS({
     const grossRevenueUsd = totalGrossCents / 100
 
     // Compute active paying users
-    const payingUsers = users.filter((u) => u.subscriptionTier && u.subscriptionTier !== 'Free')
-    const payingCount = payingUsers.length || Math.max(1, successfulCount)
+    const payingUsers = users.filter(
+      (u) => u.subscriptionTier && !u.subscriptionTier.toLowerCase().includes('free')
+    )
+    const payingCount = payingUsers.length || Math.max(0, successfulCount)
 
     // Calculate MRR estimate
     let estimatedMrr = 0

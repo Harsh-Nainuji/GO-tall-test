@@ -1,5 +1,5 @@
 // ✓ Modal rules applied — GlassCard, ScrollView, 85% maxHeight, SlideInDown
-import React, { useState } from 'react';
+import React, { useRef, useState } from 'react';
 import {
   View,
   Text,
@@ -7,7 +7,6 @@ import {
   TouchableOpacity,
   StyleSheet,
   ActivityIndicator,
-  ScrollView,
 } from 'react-native';
 import { Mail, Lock, User, ShieldCheck, CheckCircle2, Eye, EyeOff } from 'lucide-react-native';
 import * as Haptics from 'expo-haptics';
@@ -65,6 +64,8 @@ export default function AuthModal({
   const [successMessage, setSuccessMessage] = useState<string | null>(null);
   const [isInitializingSession, setIsInitializingSession] = useState(false);
   const [initStatusText, setInitStatusText] = useState('Verifying your Tallgrame account...');
+  const emailInputRef = useRef<any>(null);
+  const passwordInputRef = useRef<any>(null);
 
   const handleSubmit = async () => {
     setLocalError(null);
@@ -184,18 +185,14 @@ export default function AuthModal({
   const displayedError = localError || error;
 
   return (
+    <>
     <BottomSheet
       visible={visible}
       onClose={onClose}
       title={mode === 'signup' ? 'Create Account' : 'Welcome Back'}
       scrollable={true}
     >
-        <ScrollView
-          contentContainerStyle={[styles.container, { flexGrow: 1, paddingBottom: 120 }]}
-          keyboardShouldPersistTaps="always"
-          automaticallyAdjustKeyboardInsets={true}
-          showsVerticalScrollIndicator={false}
-        >
+      <View style={styles.container}>
         <Text style={styles.subtitle}>
           {mode === 'signup'
             ? 'Save your growth progress and daily routines.'
@@ -257,6 +254,10 @@ export default function AuthModal({
                 onChangeText={setName}
                 placeholder="Full name"
                 placeholderTextColor={colors.slate400}
+                autoCapitalize="words"
+                returnKeyType="next"
+                blurOnSubmit={false}
+                onSubmitEditing={() => emailInputRef.current?.focus()}
                 style={styles.textInput}
               />
             </View>
@@ -265,12 +266,17 @@ export default function AuthModal({
           <View style={styles.inputWrap}>
             <Mail size={18} color={colors.slate400} />
             <TextInput
+              ref={emailInputRef}
               value={email}
               onChangeText={setEmail}
               placeholder="Email address"
               placeholderTextColor={colors.slate400}
               keyboardType="email-address"
               autoCapitalize="none"
+              autoCorrect={false}
+              returnKeyType="next"
+              blurOnSubmit={false}
+              onSubmitEditing={() => passwordInputRef.current?.focus()}
               style={styles.textInput}
             />
           </View>
@@ -278,11 +284,15 @@ export default function AuthModal({
           <View style={styles.inputWrap}>
             <Lock size={18} color={colors.slate400} />
             <TextInput
+              ref={passwordInputRef}
               value={password}
               onChangeText={setPassword}
               placeholder="Password (min 6 characters)"
               placeholderTextColor={colors.slate400}
               secureTextEntry={!showPassword}
+              autoCapitalize="none"
+              returnKeyType="done"
+              onSubmitEditing={handleSubmit}
               style={styles.textInput}
             />
             <TouchableOpacity
@@ -335,15 +345,15 @@ export default function AuthModal({
             Your GoTall data is stored securely in Supabase Cloud.
           </Text>
         </View>
-        </ScrollView>
+      </View>
     </BottomSheet>
+    </>
   );
 }
 
 const styles = StyleSheet.create({
   container: {
-    paddingHorizontal: 20,
-    paddingBottom: 80,
+    paddingBottom: 16,
     gap: 14,
   },
   subtitle: {

@@ -16,6 +16,7 @@ import {
 } from 'lucide-react'
 import { UserBiometricProfile } from '@/lib/admin-store'
 import { ADMIN_COPY } from '@/lib/admin-copy'
+import { getClientAdminHeaders } from '@/lib/admin-auth'
 
 interface UsersCRMProps {
   users: UserBiometricProfile[]
@@ -33,9 +34,9 @@ export function UsersCRM({ users, onUpdateUsers }: UsersCRMProps) {
   const handleRefreshMembers = async () => {
     setIsRefreshing(true)
     try {
-      const token = typeof window !== 'undefined' ? sessionStorage.getItem('gotall_admin_token') || 'GoTall@Admin2026' : ''
       const res = await fetch('/api/admin/sync?entity=users', {
-        headers: { 'x-admin-token': token },
+        headers: getClientAdminHeaders(),
+        cache: 'no-store',
       })
       if (res.ok) {
         const data = await res.json()
@@ -59,7 +60,17 @@ export function UsersCRM({ users, onUpdateUsers }: UsersCRMProps) {
       u.email.toLowerCase().includes(search.toLowerCase())
     const matchesGender = selectedGender === 'all' || u.gender === selectedGender
     const matchesStatus = selectedStatus === 'all' || u.growthPlateStatus.includes(selectedStatus)
-    const matchesTier = selectedTier === 'all' || u.subscriptionTier.includes(selectedTier)
+    const tierVal = (u.subscriptionTier || 'Free').toLowerCase()
+    const matchesTier =
+      selectedTier === 'all'
+        ? true
+        : selectedTier === 'Paid'
+        ? tierVal.includes('pro') || tierVal.includes('lifetime')
+        : selectedTier === 'Lifetime'
+        ? tierVal.includes('lifetime')
+        : selectedTier === 'Pro'
+        ? tierVal.includes('pro') || tierVal.includes('lifetime')
+        : tierVal.includes(selectedTier.toLowerCase())
     return matchesSearch && matchesGender && matchesStatus && matchesTier
   })
 
@@ -78,10 +89,9 @@ export function UsersCRM({ users, onUpdateUsers }: UsersCRMProps) {
       if (selectedUser?.id === userId) {
         setSelectedUser(null)
       }
-      const token = typeof window !== 'undefined' ? sessionStorage.getItem('gotall_admin_token') || 'GoTall@Admin2026' : ''
       fetch(`/api/admin/sync?entity=users&id=${encodeURIComponent(userId)}`, {
         method: 'DELETE',
-        headers: { 'x-admin-token': token },
+        headers: getClientAdminHeaders(),
       }).catch((err) => console.warn('Failed deleting user from Supabase:', err))
     }
   }
@@ -104,13 +114,9 @@ export function UsersCRM({ users, onUpdateUsers }: UsersCRMProps) {
     setIsSendingEmail(true)
     setEmailNotice(null)
     try {
-      const token = typeof window !== 'undefined' ? sessionStorage.getItem('gotall_admin_token') || 'GoTall@Admin2026' : ''
       const res = await fetch('/api/send-email', {
         method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          'x-admin-token': token,
-        },
+        headers: getClientAdminHeaders({ 'Content-Type': 'application/json' }),
         body: JSON.stringify({
           action: 'growth-report',
           to: u.email,
@@ -180,7 +186,9 @@ export function UsersCRM({ users, onUpdateUsers }: UsersCRMProps) {
             className="px-3 py-1.5 bg-slate-900 border border-slate-700/60 rounded-xl text-xs text-slate-200 font-medium focus:outline-none focus:ring-2 focus:ring-cyan-500/20"
           >
             <option value="all">All Subscriptions</option>
-            <option value="Pro">Pro Members (Paid)</option>
+            <option value="Paid">All Paid Members</option>
+            <option value="Lifetime">Lifetime VIP</option>
+            <option value="Pro">Pro (Monthly / Annual)</option>
             <option value="Free">Free Diagnostic</option>
           </select>
         </div>
@@ -468,11 +476,11 @@ export function UsersCRM({ users, onUpdateUsers }: UsersCRMProps) {
                   </span>
                 </div>
 
-                <div className="flex items-center gap-2">
+                <div className="flex flex-wrap items-center gap-2">
                   <button
                     onClick={() => handleTierChange(selectedUser.id, 'Free')}
                     className={`px-3 py-1.5 rounded-lg text-xs font-semibold border ${
-                      selectedUser.subscriptionTier === 'Free'
+                      selectedUser.subscriptionTier === 'Free' || selectedUser.subscriptionTier === 'Free Starter'
                         ? 'bg-slate-800 border-slate-600 text-slate-100 font-bold'
                         : 'border-slate-800 hover:bg-slate-800 text-slate-400'
                     }`}
@@ -498,6 +506,16 @@ export function UsersCRM({ users, onUpdateUsers }: UsersCRMProps) {
                     }`}
                   >
                     Pro Annual
+                  </button>
+                  <button
+                    onClick={() => handleTierChange(selectedUser.id, 'Lifetime VIP')}
+                    className={`px-3 py-1.5 rounded-lg text-xs font-semibold border ${
+                      selectedUser.subscriptionTier === 'Lifetime VIP'
+                        ? 'bg-amber-600 text-white border-amber-500 font-bold'
+                        : 'border-amber-500/30 hover:bg-amber-950/50 text-amber-300'
+                    }`}
+                  >
+                    Lifetime VIP
                   </button>
                 </div>
               </div>

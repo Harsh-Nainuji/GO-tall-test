@@ -1,5 +1,8 @@
 import { NextResponse } from 'next/server'
 import { createClient } from '@supabase/supabase-js'
+import { verifyAdminApiToken } from '@/lib/admin-auth'
+
+export const dynamic = 'force-dynamic'
 
 function getSupabaseServerClient() {
   const supabaseUrl =
@@ -16,20 +19,23 @@ function getSupabaseServerClient() {
   })
 }
 
-function verifyAdminToken(request: Request): boolean {
-  const incomingToken = request.headers.get('x-admin-token')?.trim() || ''
-  const validToken = (
-    process.env.ADMIN_API_TOKEN ||
-    process.env.NEXT_PUBLIC_ADMIN_PIN ||
-    'GoTall@Admin2026'
-  ).trim()
-
-  return incomingToken === validToken
+function normalizeAdminTier(
+  rawTier?: string | null,
+  activePlanId?: string | null,
+  isPremium?: boolean | null
+): 'Free' | 'Free Starter' | 'Pro Monthly' | 'Pro Annual' | 'Lifetime VIP' {
+  const combined = `${rawTier || ''} ${activePlanId || ''}`.toLowerCase()
+  if (combined.includes('lifetime')) return 'Lifetime VIP'
+  if (combined.includes('annual') || combined.includes('yearly')) return 'Pro Annual'
+  if (combined.includes('monthly')) return 'Pro Monthly'
+  if (combined.includes('starter')) return 'Free Starter'
+  if (isPremium) return 'Pro Monthly'
+  return 'Free'
 }
 
 // GET: Load live catalog & CRM data from all Supabase tables
 export async function GET(request: Request) {
-  if (!verifyAdminToken(request)) {
+  if (!verifyAdminApiToken(request)) {
     return NextResponse.json(
       { error: 'Unauthorized: Invalid or missing x-admin-token header' },
       { status: 401 }
@@ -144,7 +150,7 @@ export async function GET(request: Request) {
     if (!entity || entity === 'users') {
       const [profilesRes, authUsersRes] = await Promise.allSettled([
         supabase.from('profiles').select('*').order('created_at', { ascending: false }),
-        supabase.auth.admin.listUsers({ page: 1, perPage: 200 }).catch(() => ({ data: { users: [] } })),
+        supabase.auth.admin.listUsers({ page: 1, perPage: 1000 }).catch(() => ({ data: { users: [] } })),
       ])
 
       const profilesData = profilesRes.status === 'fulfilled' ? (profilesRes.value as any)?.data : []
@@ -159,6 +165,11 @@ export async function GET(request: Request) {
       for (const u of profiles) {
         const key = u.id || u.user_id || u.email
         if (key) {
+          const normalizedTier = normalizeAdminTier(
+            u.subscription_tier || u.subscription_status,
+            u.active_plan_id,
+            u.is_premium
+          )
           userMap.set(key, {
             id: u.id || u.user_id,
             name: u.name || 'Anonymous User',
@@ -172,14 +183,23 @@ export async function GET(request: Request) {
             tannerStage: Number(u.tanner_stage) || 2,
             fatherHeight: Number(u.father_height) || 175,
             motherHeight: Number(u.mother_height) || 162,
-            midParentalTarget: Math.round(((Number(u.father_height) || 175) + (Number(u.mother_height) || 162)) / 2),
+            midParentalTarget: Number(u.mid_parental_target) || Math.round(((Number(u.father_height) || 175) + (Number(u.mother_height) || 162)) / 2),
             streakDays: Number(u.streak_days) || 0,
-            stretchesCompleted: Number(u.stretches_completed) || 0,
+            stretchesCompleted: 0,
             nutritionLoggedCount: 0,
             unlockedBadgesCount: 0,
-            subscriptionTier: u.subscription_tier || (u.subscription_status === 'pro_annual' ? 'Pro Annual' : u.subscription_status === 'pro_monthly' ? 'Pro Monthly' : 'Free'),
+            subscriptionTier: normalizedTier,
+            isPremium: normalizedTier !== 'Free' && normalizedTier !== 'Free Starter',
+            activePlanId:
+              normalizedTier === 'Lifetime VIP'
+                ? 'plan_lifetime'
+                : normalizedTier === 'Pro Annual'
+                ? 'plan_pro_annual'
+                : normalizedTier === 'Pro Monthly'
+                ? 'plan_pro_monthly'
+                : 'plan_free',
             joinDate: u.created_at ? new Date(u.created_at).toISOString().split('T')[0] : '2026-01-01',
-            lastActive: 'Active today',
+            lastActive: u.last_active_date || (u.updated_at ? new Date(u.updated_at).toISOString().split('T')[0] : 'Active today'),
             recentActivity: 'Synced profile',
           })
         }
@@ -188,8 +208,13 @@ export async function GET(request: Request) {
       // 2. Then merge from auth users (captures anyone signed up via Auth before profile creation)
       for (const au of authUsers) {
         const key = au.id
-        const existing = userMap.get(key) || userMap.get(au.email)
+        const existing =
+          userMap.get(key) ||
+          Array.from(userMap.values()).find(
+            (x) => x.email && au.email && x.email.toLowerCase() === au.email.toLowerCase()
+          )
         if (!existing) {
+          const fallbackTier = normalizeAdminTier(au.user_metadata?.subscription_tier, null, false)
           userMap.set(key, {
             id: au.id,
             name: au.user_metadata?.display_name || au.user_metadata?.name || au.email?.split('@')[0] || 'App Member',
@@ -201,14 +226,16 @@ export async function GET(request: Request) {
             potentialGain: Number(au.user_metadata?.potential_gain) || 8,
             growthPlateStatus: 'Open (Accelerated)',
             tannerStage: 3,
-            fatherHeight: 175,
-            motherHeight: 162,
+            fatherHeight: Number(au.user_metadata?.father_height) || 175,
+            motherHeight: Number(au.user_metadata?.mother_height) || 162,
             midParentalTarget: 168.5,
-            streakDays: 1,
+            streakDays: 0,
             stretchesCompleted: 0,
             nutritionLoggedCount: 0,
             unlockedBadgesCount: 0,
-            subscriptionTier: au.user_metadata?.subscription_tier || 'Free',
+            subscriptionTier: fallbackTier,
+            isPremium: fallbackTier !== 'Free' && fallbackTier !== 'Free Starter',
+            activePlanId: 'plan_free',
             joinDate: au.created_at ? new Date(au.created_at).toISOString().split('T')[0] : '2026-01-01',
             lastActive: 'Registered account',
             recentActivity: 'Signed up in mobile app',
@@ -216,9 +243,7 @@ export async function GET(request: Request) {
         }
       }
 
-      if (userMap.size > 0) {
-        results.users = Array.from(userMap.values())
-      }
+      results.users = Array.from(userMap.values())
     }
 
     // Subscription Plans
@@ -286,7 +311,7 @@ export async function GET(request: Request) {
 
 // POST: Upsert data into Supabase tables based on entity type
 export async function POST(request: Request) {
-  if (!verifyAdminToken(request)) {
+  if (!verifyAdminApiToken(request)) {
     return NextResponse.json(
       { error: 'Unauthorized: Invalid or missing x-admin-token header' },
       { status: 401 }
@@ -401,23 +426,38 @@ export async function POST(request: Request) {
       const { error } = await supabase.from('subscription_plans').upsert(rows, { onConflict: 'id' })
       if (error) throw error
     } else if (entity === 'users') {
-      const rows = items.map((u: any) => ({
-        id: u.id,
-        email: u.email,
-        name: u.name,
-        gender: u.gender,
-        age: u.age,
-        current_height: u.currentHeight,
-        father_height: u.fatherHeight,
-        mother_height: u.motherHeight,
-        tanner_stage: u.tannerStage,
-        growth_plate_status: u.growthPlateStatus,
-        predicted_height: u.predictedHeight,
-        potential_gain: u.potentialGain,
-        streak_days: u.streakDays,
-        stretches_completed: u.stretchesCompleted,
-        subscription_status: u.subscriptionTier === 'Pro Annual' ? 'pro_annual' : u.subscriptionTier === 'Pro Monthly' ? 'pro_monthly' : 'free',
-      }))
+      const rows = items.map((u: any) => {
+        const tier = normalizeAdminTier(u.subscriptionTier, u.activePlanId, u.isPremium)
+        const isPrem = tier !== 'Free' && tier !== 'Free Starter'
+        const activePlanId =
+          tier === 'Lifetime VIP'
+            ? 'plan_lifetime'
+            : tier === 'Pro Annual'
+            ? 'plan_pro_annual'
+            : tier === 'Pro Monthly'
+            ? 'plan_pro_monthly'
+            : 'plan_free'
+        return {
+          id: u.id,
+          user_id: u.id,
+          email: u.email,
+          name: u.name,
+          gender: u.gender,
+          age: u.age,
+          current_height: u.currentHeight,
+          father_height: u.fatherHeight,
+          mother_height: u.motherHeight,
+          tanner_stage: u.tannerStage,
+          growth_plate_status: u.growthPlateStatus,
+          predicted_height: u.predictedHeight,
+          potential_gain: u.potentialGain,
+          streak_days: Number(u.streakDays) || 0,
+          subscription_tier: tier,
+          is_premium: isPrem,
+          active_plan_id: activePlanId,
+          updated_at: new Date().toISOString(),
+        }
+      })
 
       const { error } = await supabase.from('profiles').upsert(rows, { onConflict: 'id' })
       if (error) throw error
@@ -432,7 +472,7 @@ export async function POST(request: Request) {
 
 // DELETE: Delete an item from Supabase tables based on entity type and id
 export async function DELETE(request: Request) {
-  if (!verifyAdminToken(request)) {
+  if (!verifyAdminApiToken(request)) {
     return NextResponse.json(
       { error: 'Unauthorized: Invalid or missing x-admin-token header' },
       { status: 401 }
@@ -484,6 +524,10 @@ export async function DELETE(request: Request) {
 
         // 2. Cascade delete records from all user-related tables
         await Promise.allSettled([
+          authUserId ? supabase.from('payments').delete().eq('user_id', authUserId) : Promise.resolve(),
+          profileId ? supabase.from('payments').delete().eq('user_id', profileId) : Promise.resolve(),
+          authUserId ? supabase.from('user_todos').delete().eq('user_id', authUserId) : Promise.resolve(),
+          profileId ? supabase.from('user_todos').delete().eq('user_id', profileId) : Promise.resolve(),
           authUserId ? supabase.from('user_achievements').delete().eq('user_id', authUserId) : Promise.resolve(),
           profileId ? supabase.from('user_achievements').delete().eq('user_id', profileId) : Promise.resolve(),
           authUserId ? supabase.from('meals').delete().eq('user_id', authUserId) : Promise.resolve(),

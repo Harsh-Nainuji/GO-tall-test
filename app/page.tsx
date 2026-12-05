@@ -107,9 +107,15 @@ export default function AdminPortalPage() {
   }
 
   const handleRefreshSync = () => {
-    const token = typeof window !== 'undefined' ? sessionStorage.getItem('gotall_admin_token') || 'GoTall@Admin2026' : ''
+    const token =
+      typeof window !== 'undefined'
+        ? sessionStorage.getItem('gotall_admin_token') ||
+          process.env.NEXT_PUBLIC_ADMIN_PIN ||
+          'GoTall@Admin2026'
+        : ''
     fetch('/api/admin/sync', {
       headers: { 'x-admin-token': token },
+      cache: 'no-store',
     })
       .then((res) => (res.ok ? res.json() : null))
       .then((data) => {

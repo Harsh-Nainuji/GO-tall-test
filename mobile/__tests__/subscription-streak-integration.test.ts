@@ -517,4 +517,46 @@ describe('Subscription persistence, RevenueCat entitlement resolution, and Stret
     expect(useAppStore.getState().activePlanId).toBe('plan_free');
     expect(useAppStore.getState().getAiQuota().limit).toBe(5);
   });
+
+  test('Onboarding Lifetime VIP activation is preserved even if DB profile read returns null (unconfirmed session / pending migration)', async () => {
+    const userId = 'user-pending-vip';
+    // Simulate RPC + upsert failing temporarily (e.g., email confirmation pending / missing migration)
+    fakeDb.simulateNetworkFailure = true;
+    useAppStore.setState({
+      user: { id: userId, name: 'VIP Tester', email: 'vip@tallgrame.app', provider: 'email', isLoggedIn: true },
+      pendingSubscriptionSync: null,
+      isPremium: false,
+      subscriptionTier: 'Free',
+      activePlanId: 'plan_free',
+    });
+
+    useAppStore.getState().applySubscriptionState({
+      isPremium: true,
+      subscriptionTier: 'Lifetime VIP',
+      activePlanId: 'plan_lifetime',
+    });
+    const persisted = await useAppStore.getState().persistSubscriptionToBackend({
+      userId,
+      planId: 'plan_lifetime',
+      subscriptionTier: 'Lifetime VIP',
+      isPremium: true,
+      transactionId: 'rc_tx_vip_pending',
+      productId: 'lifetime',
+      amountPaise: 14999,
+      currency: 'USD',
+    });
+
+    expect(persisted).toBe(false);
+    expect(useAppStore.getState().pendingSubscriptionSync?.planId).toBe('plan_lifetime');
+
+    // Even when backend recovers with an empty profile row (prior trigger didn't create it),
+    // pendingSubscriptionSync flushes or protects the verified Lifetime VIP plan
+    fakeDb.simulateNetworkFailure = false;
+    const synced = await useAppStore.getState().syncSubscriptionStatus(userId);
+    expect(synced.isPremium).toBe(true);
+    expect(synced.subscriptionTier).toBe('Lifetime VIP');
+    expect(synced.activePlanId).toBe('plan_lifetime');
+    expect(useAppStore.getState().isPremium).toBe(true);
+    expect(useAppStore.getState().getAiQuota().limit).toBe(100);
+  });
 });

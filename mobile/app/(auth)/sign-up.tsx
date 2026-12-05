@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import {
   View,
   Text,
@@ -6,6 +6,7 @@ import {
   TouchableOpacity,
   StyleSheet,
   ActivityIndicator,
+  Keyboard,
   KeyboardAvoidingView,
   Platform,
   ScrollView,
@@ -15,8 +16,11 @@ import { Mail, Lock, User, Eye, EyeOff, Dna } from 'lucide-react-native';
 import { useRouter } from 'expo-router';
 import * as Haptics from 'expo-haptics';
 import GlassCard from '../../components/ui/GlassCard';
+import AuthLoadingOverlay from '../../components/AuthLoadingOverlay';
 import { useAuthStore } from '../../store/authStore';
 import { useAppStore } from '../../lib/store';
+import { useWaterStore } from '../../store/waterStore';
+import { loginRevenueCat } from '../../lib/revenuecat';
 import { colors } from '../../lib/theme';
 
 const DARK_GRADIENT = ['#0F172A', '#1E293B', '#0F172A'] as const;
@@ -34,16 +38,41 @@ export default function SignUpScreen() {
   const [showPassword, setShowPassword] = useState(false);
   const [showConfirmPassword, setShowConfirmPassword] = useState(false);
   const [localError, setLocalError] = useState<string | null>(null);
+  const [isInitializingSession, setIsInitializingSession] = useState(false);
+  const [keyboardHeight, setKeyboardHeight] = useState(0);
+  const scrollViewRef = useRef<any>(null);
+  const emailInputRef = useRef<any>(null);
+  const passwordInputRef = useRef<any>(null);
+  const confirmPasswordInputRef = useRef<any>(null);
+
+  useEffect(() => {
+    const showEvent = Platform.OS === 'ios' ? 'keyboardWillShow' : 'keyboardDidShow';
+    const hideEvent = Platform.OS === 'ios' ? 'keyboardWillHide' : 'keyboardDidHide';
+    const showSub = Keyboard.addListener(showEvent, (e) => {
+      setKeyboardHeight(e.endCoordinates?.height || 0);
+    });
+    const hideSub = Keyboard.addListener(hideEvent, () => {
+      setKeyboardHeight(0);
+    });
+    return () => {
+      showSub.remove();
+      hideSub.remove();
+    };
+  }, []);
 
   const handleSignUp = async () => {
+    if (isLoading || isInitializingSession) return;
     setLocalError(null);
     clearError();
 
-    if (!name.trim()) {
+    const trimmedName = name.trim();
+    const trimmedEmail = email.trim();
+
+    if (!trimmedName) {
       setLocalError('Please enter your full name.');
       return;
     }
-    if (!email || !email.includes('@')) {
+    if (!trimmedEmail || !trimmedEmail.includes('@')) {
       setLocalError('Please enter a valid email.');
       return;
     }
@@ -57,27 +86,46 @@ export default function SignUpScreen() {
     }
 
     Haptics.selectionAsync().catch(() => {});
-    const res = await signUpWithEmail(email, password, name);
+    setIsInitializingSession(true);
 
-    if (!res.success) {
-      setLocalError(res.error || 'Sign up failed.');
-      return;
+    try {
+      const res = await signUpWithEmail(trimmedEmail, password, trimmedName);
+
+      if (!res.success) {
+        setIsInitializingSession(false);
+        setLocalError(res.error || 'Sign up failed.');
+        return;
+      }
+
+      const authUser = useAuthStore.getState().user;
+      const userId = authUser?.id || `user-${Date.now()}`;
+
+      useAppStore.getState().resetAccountData(true);
+      useWaterStore.getState().resetWaterData();
+
+      setUser({
+        id: userId,
+        name: trimmedName,
+        email: trimmedEmail,
+        provider: 'email',
+        isLoggedIn: true,
+      });
+      setPremium(false);
+      useAppStore.getState().setSubscriptionTier('Free');
+      useAppStore.getState().setActivePlanId('plan_free');
+
+      if (authUser?.id) {
+        await loginRevenueCat(userId).catch(() => {});
+        await useAppStore.getState().hydrateUserData(userId).catch(() => {});
+      }
+
+      Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success).catch(() => {});
+      setIsInitializingSession(false);
+      router.replace('/(onboarding)/quiz');
+    } catch (err: any) {
+      setIsInitializingSession(false);
+      setLocalError(err?.message || 'Unable to create account right now.');
     }
-
-    const authUser = useAuthStore.getState().user;
-    setUser({
-      id: authUser?.id || `user-${Date.now()}`,
-      name: name.trim(),
-      email,
-      provider: 'email',
-      isLoggedIn: true,
-    });
-    setPremium(false);
-    useAppStore.getState().setSubscriptionTier('Free');
-    useAppStore.getState().setActivePlanId('plan_free');
-
-    Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success).catch(() => {});
-    router.replace('/(onboarding)/quiz');
   };
 
   const displayedError = localError || error;
@@ -85,13 +133,18 @@ export default function SignUpScreen() {
   return (
     <LinearGradient colors={DARK_GRADIENT} style={styles.container}>
       <KeyboardAvoidingView
-        behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
+        behavior={Platform.OS === 'ios' ? 'padding' : undefined}
         style={styles.keyboardView}
       >
         <ScrollView
-          contentContainerStyle={styles.scrollContent}
-          showsVerticalScrollIndicator={false}
+          ref={scrollViewRef}
+          contentContainerStyle={[
+            styles.scrollContent,
+            { paddingBottom: Math.max(48, keyboardHeight + 48) },
+          ]}
+          showsVerticalScrollIndicator={true}
           keyboardShouldPersistTaps="handled"
+          automaticallyAdjustKeyboardInsets={true}
         >
           {/* Wordmark */}
           <View style={styles.wordmarkSection}>
@@ -130,6 +183,9 @@ export default function SignUpScreen() {
                   placeholder="Enter your full name"
                   placeholderTextColor="#64748B"
                   autoCapitalize="words"
+                  returnKeyType="next"
+                  blurOnSubmit={false}
+                  onSubmitEditing={() => emailInputRef.current?.focus()}
                   style={styles.input}
                 />
               </View>
@@ -140,12 +196,20 @@ export default function SignUpScreen() {
               <View style={styles.inputRow}>
                 <Mail size={18} color="#64748B" />
                 <TextInput
+                  ref={emailInputRef}
                   value={email}
                   onChangeText={setEmail}
                   placeholder="Enter your email"
                   placeholderTextColor="#64748B"
                   keyboardType="email-address"
                   autoCapitalize="none"
+                  autoCorrect={false}
+                  returnKeyType="next"
+                  blurOnSubmit={false}
+                  onFocus={() => {
+                    setTimeout(() => scrollViewRef.current?.scrollTo({ y: 140, animated: true }), 120);
+                  }}
+                  onSubmitEditing={() => passwordInputRef.current?.focus()}
                   style={styles.input}
                 />
               </View>
@@ -156,11 +220,19 @@ export default function SignUpScreen() {
               <View style={styles.inputRow}>
                 <Lock size={18} color="#64748B" />
                 <TextInput
+                  ref={passwordInputRef}
                   value={password}
                   onChangeText={setPassword}
                   placeholder="At least 6 characters"
                   placeholderTextColor="#64748B"
                   secureTextEntry={!showPassword}
+                  autoCapitalize="none"
+                  returnKeyType="next"
+                  blurOnSubmit={false}
+                  onFocus={() => {
+                    setTimeout(() => scrollViewRef.current?.scrollTo({ y: 240, animated: true }), 120);
+                  }}
+                  onSubmitEditing={() => confirmPasswordInputRef.current?.focus()}
                   style={styles.input}
                 />
                 <TouchableOpacity onPress={() => setShowPassword(!showPassword)} hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}>
@@ -178,11 +250,18 @@ export default function SignUpScreen() {
               <View style={styles.inputRow}>
                 <Lock size={18} color="#64748B" />
                 <TextInput
+                  ref={confirmPasswordInputRef}
                   value={confirmPassword}
                   onChangeText={setConfirmPassword}
                   placeholder="Re-enter your password"
                   placeholderTextColor="#64748B"
                   secureTextEntry={!showConfirmPassword}
+                  autoCapitalize="none"
+                  returnKeyType="done"
+                  onFocus={() => {
+                    setTimeout(() => scrollViewRef.current?.scrollToEnd({ animated: true }), 120);
+                  }}
+                  onSubmitEditing={handleSignUp}
                   style={styles.input}
                 />
                 <TouchableOpacity onPress={() => setShowConfirmPassword(!showConfirmPassword)} hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}>
@@ -251,6 +330,12 @@ export default function SignUpScreen() {
           </View>
         </ScrollView>
       </KeyboardAvoidingView>
+
+      <AuthLoadingOverlay
+        visible={isInitializingSession}
+        title="Creating Your Account"
+        subtitle="Setting up your Tallgrame profile & telemetry..."
+      />
     </LinearGradient>
   );
 }
