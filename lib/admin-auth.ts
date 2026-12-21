@@ -3,10 +3,10 @@ import crypto from 'crypto'
 export const ADMIN_SESSION_COOKIE_NAME = 'gotall_admin_session'
 const SESSION_TTL_MS = 12 * 60 * 60 * 1000 // 12 hours
 
-// Allow passwordless admin UI unlock when explicitly enabled via env var (e.g. private testing).
-// IMPORTANT: Set NEXT_PUBLIC_DISABLE_ADMIN_LOCK=false before opening the app to real public traffic.
+// Passwordless admin access is enabled by default while testing.
+// IMPORTANT: Set NEXT_PUBLIC_DISABLE_ADMIN_LOCK=false in Vercel before public launch.
 export const ADMIN_PASSWORD_DISABLED_FOR_TESTING =
-  process.env.NEXT_PUBLIC_DISABLE_ADMIN_LOCK === 'true'
+  process.env.NEXT_PUBLIC_DISABLE_ADMIN_LOCK !== 'false'
 
 function getServerAdminSecrets(): string[] {
   return [process.env.ADMIN_API_TOKEN, process.env.ADMIN_ACCESS_SECRET]

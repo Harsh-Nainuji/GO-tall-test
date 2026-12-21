@@ -170,11 +170,11 @@ export function AdminAuthGate({ children }: AdminAuthGateProps) {
       >
         {/* Header */}
         <div className="flex flex-col items-center text-center mb-7">
-          <img src="/Logo.jpeg" alt="Tollgram" className="w-16 h-16 rounded-2xl object-cover shadow-lg shadow-cyan-500/20 mb-4" />
+          <img src="/Logo.jpeg" alt="Tallgrame" className="w-16 h-16 rounded-2xl object-cover shadow-lg shadow-cyan-500/20 mb-4" />
           <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-cyan-500/10 border border-cyan-500/20 text-cyan-300 text-xs font-semibold mb-3">
             Secure Access
           </span>
-          <h1 className="text-3xl font-black text-white tracking-tight">Tollgram Studio</h1>
+          <h1 className="text-3xl font-black text-white tracking-tight">Tallgrame Studio</h1>
           <p className="text-xs text-slate-400 mt-1.5">Admin access only</p>
         </div>
 

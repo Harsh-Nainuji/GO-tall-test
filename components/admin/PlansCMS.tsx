@@ -314,6 +314,60 @@ export function PlansCMS({ plans, onUpdatePlans }: PlansCMSProps) {
         ))}
       </div>
 
+      {/* Plain-English Setup Guide for Real Billing (Store + RevenueCat + Admin) */}
+      <div className="bg-slate-900/60 border border-blue-500/25 rounded-2xl p-5 backdrop-blur-xl space-y-4">
+        <div className="flex items-start justify-between gap-3 flex-wrap">
+          <div>
+            <h3 className="text-sm font-bold text-white flex items-center gap-2">
+              <Sparkles size={15} className="text-cyan-400" />
+              How to Create &amp; Connect a New Plan (Plain-English Checklist)
+            </h3>
+            <p className="text-xs text-slate-400 mt-0.5">
+              For real payments to work on iPhones and Android phones, the exact same{' '}
+              <span className="font-mono text-cyan-300">Product ID</span> must connect all 4 places below.
+            </p>
+          </div>
+          <span className="px-2.5 py-1 rounded-full bg-cyan-500/10 border border-cyan-500/25 text-[11px] font-semibold text-cyan-300 font-mono">
+            Example ID: tallgrame_pro_monthly
+          </span>
+        </div>
+
+        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-3 text-xs">
+          <div className="p-3.5 rounded-xl bg-slate-950/70 border border-slate-800 space-y-1.5">
+            <div className="text-[11px] font-black text-cyan-400 uppercase tracking-wider">Step 1 • Apple App Store</div>
+            <p className="text-slate-300 font-semibold">App Store Connect → Subscriptions</p>
+            <p className="text-slate-400 leading-relaxed">
+              Create a subscription group and add your plan using a unique Product ID (e.g.{' '}
+              <span className="font-mono text-slate-200">tallgrame_pro_monthly</span>). Set the price for India (INR) and US (USD). Apple automatically shows local currency on iPhones.
+            </p>
+          </div>
+
+          <div className="p-3.5 rounded-xl bg-slate-950/70 border border-slate-800 space-y-1.5">
+            <div className="text-[11px] font-black text-emerald-400 uppercase tracking-wider">Step 2 • Google Play Console</div>
+            <p className="text-slate-300 font-semibold">Monetize → Subscriptions</p>
+            <p className="text-slate-400 leading-relaxed">
+              Create the matching subscription using the <strong className="text-slate-200">exact same Product ID</strong>, add a base plan (Monthly / Yearly), set INR &amp; USD pricing, and click <strong className="text-slate-200">Activate</strong>.
+            </p>
+          </div>
+
+          <div className="p-3.5 rounded-xl bg-slate-950/70 border border-slate-800 space-y-1.5">
+            <div className="text-[11px] font-black text-violet-400 uppercase tracking-wider">Step 3 • RevenueCat</div>
+            <p className="text-slate-300 font-semibold">Products → Entitlements → Offerings</p>
+            <p className="text-slate-400 leading-relaxed">
+              Import both store Product IDs into RevenueCat, attach them to your <strong className="text-slate-200">Pro</strong> entitlement, and place them inside your <strong className="text-slate-200">default</strong> Offering so the app can fetch live store prices.
+            </p>
+          </div>
+
+          <div className="p-3.5 rounded-xl bg-slate-950/70 border border-slate-800 space-y-1.5">
+            <div className="text-[11px] font-black text-amber-400 uppercase tracking-wider">Step 4 • Tallgrame Admin</div>
+            <p className="text-slate-300 font-semibold">Click “Create New Plan” above</p>
+            <p className="text-slate-400 leading-relaxed">
+              Paste the exact same <span className="font-mono text-slate-200">RevenueCat Product ID</span>, enter both <strong className="text-slate-200">USD</strong> and <strong className="text-slate-200">INR</strong> prices, set daily AI chat limits &amp; features, and save. Phones in India auto-display <strong className="text-slate-200">₹ INR</strong>; native store prices always override fallback text.
+            </p>
+          </div>
+        </div>
+      </div>
+
       {/* Edit / Create Modal */}
       <AnimatePresence>
         {editingPlan && (

@@ -27,6 +27,7 @@ import {
   purchaseRevenueCatPackage,
   restoreRevenueCatPurchases,
 } from '../lib/revenuecat';
+import { detectUserCurrency, formatMonthlyEquivalent, formatPlanPrice } from '../lib/currency';
 import { useSafeLayout } from '../hooks/useSafeLayout';
 import { choreography, haptics } from '../lib/animations';
 import { skyColors, skyFonts } from '../lib/theme';
@@ -108,28 +109,101 @@ export default function MembershipScreen() {
   const [payments, setPayments] = useState<PaymentHistoryItem[]>([]);
   const [busy, setBusy] = useState(false);
 
+  const FALLBACK_PRICE_NUMS: Record<string, { usd: number; inr: number; interval: string }> = {
+    plan_free: { usd: 0, inr: 0, interval: 'free' },
+    plan_pro_monthly: { usd: 9.99, inr: 799, interval: 'monthly' },
+    plan_pro_annual: { usd: 59.99, inr: 4999, interval: 'yearly' },
+    plan_lifetime: { usd: 149.99, inr: 12499, interval: 'lifetime' },
+  };
+
+  const userCurrency = useMemo(() => detectUserCurrency(), []);
+
   const plans = useMemo(() => {
+    // 1. Start from live Supabase plans (includes any custom plans created in Admin!)
+    if (Array.isArray(liveCatalogPlans) && liveCatalogPlans.length > 0) {
+      const sortedActive = [...liveCatalogPlans]
+        .filter((p) => p.active !== false)
+        .sort((a, b) => (a.sortOrder ?? 99) - (b.sortOrder ?? 99));
+
+      if (sortedActive.length > 0) {
+        return sortedActive.map((live) => {
+          const fb = FALLBACK_TIERS.find((f) => f.id === live.id);
+          const productId = live.revenuecatProductId || fb?.productId || live.interval || 'monthly';
+          const matchedPkg = packages.find((pkg) => pkg.product?.identifier === productId);
+          const storePriceString = matchedPkg?.product?.priceString || null;
+
+          const { display } = formatPlanPrice({
+            priceUsd: live.priceUsd,
+            priceInr: live.priceInr,
+            storePriceString,
+            currency: userCurrency,
+          });
+
+          const equiv = formatMonthlyEquivalent({
+            priceUsd: live.priceUsd,
+            priceInr: live.priceInr,
+            interval: live.interval,
+            currency: userCurrency,
+          });
+
+          const period =
+            live.interval === 'free'
+              ? '/ forever'
+              : live.interval === 'lifetime'
+                ? '/ one-time'
+                : live.interval === 'yearly'
+                  ? `/ year (${equiv})`
+                  : live.interval === 'quarterly'
+                    ? '/ quarter'
+                    : '/ per month';
+
+          const aiQuota =
+            live.aiChatDailyLimit === -1
+              ? 'Unlimited daily AI Coach queries'
+              : `${live.aiChatDailyLimit} daily AI Coach queries`;
+          const baseFeatures =
+            Array.isArray(live.marketingFeatures) && live.marketingFeatures.length > 0
+              ? live.marketingFeatures
+              : fb?.features || DEFAULT_PLAN_FEATURES.monthly;
+
+          return {
+            id: live.id,
+            tier: fb?.tier || live.name,
+            productId,
+            name: live.name,
+            desc: live.tagline || fb?.desc || 'Personalized stature optimization plan',
+            price: display,
+            period,
+            badge: live.badgeLabel || fb?.badge || null,
+            savePill: fb?.savePill || null,
+            features: baseFeatures.some((f: string) => /AI/i.test(f))
+              ? baseFeatures
+              : [...baseFeatures, aiQuota],
+          };
+        });
+      }
+    }
+
+    // 2. Offline / initial fallback with automatic INR/USD formatting
     return FALLBACK_TIERS.map((fb) => {
-      const live = liveCatalogPlans?.find((p) => p.id === fb.id);
-      if (!live) return fb;
-      const aiQuota =
-        live.aiChatDailyLimit === -1
-          ? 'Unlimited daily AI Coach queries'
-          : `${live.aiChatDailyLimit} daily AI Coach queries`;
-      const baseFeatures =
-        Array.isArray(live.marketingFeatures) && live.marketingFeatures.length > 0
-          ? live.marketingFeatures
-          : fb.features;
+      const nums = FALLBACK_PRICE_NUMS[fb.id] || { usd: 0, inr: 0, interval: 'monthly' };
+      const matchedPkg = packages.find((pkg) => pkg.product?.identifier === fb.productId);
+      const { display } = formatPlanPrice({
+        priceUsd: nums.usd,
+        priceInr: nums.inr,
+        storePriceString: matchedPkg?.product?.priceString || null,
+        currency: userCurrency,
+      });
       return {
         ...fb,
-        name: live.name || fb.name,
-        price: typeof live.priceUsd === 'number' ? `$${live.priceUsd}` : fb.price,
-        features: baseFeatures.some((f: string) => /AI/i.test(f))
-          ? baseFeatures
-          : [...baseFeatures, aiQuota],
+        price: display,
+        period:
+          nums.interval === 'yearly'
+            ? `/ year (${formatMonthlyEquivalent({ priceUsd: nums.usd, priceInr: nums.inr, interval: 'yearly', currency: userCurrency })})`
+            : fb.period,
       };
     });
-  }, [liveCatalogPlans]);
+  }, [liveCatalogPlans, packages, userCurrency]);
 
   useEffect(() => {
     getRevenueCatOfferings()

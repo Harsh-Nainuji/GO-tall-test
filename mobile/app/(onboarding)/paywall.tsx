@@ -36,6 +36,7 @@ import GlassButton from '../../components/GlassButton';
 import GlassBackgroundCanvas from '../../components/GlassBackgroundCanvas';
 import AuthModal from '../../components/AuthModal';
 import { getAdvisorPersona } from '../../lib/advisorPersona';
+import { detectUserCurrency, formatMonthlyEquivalent, formatPlanPrice } from '../../lib/currency';
 
 const COMPARISON_ROWS = [
   { feature: 'Dr. Jack AI Growth Chat Quota', free: '5/day', monthly: '20/day', annual: '50/day', lifetime: '100/day' },
@@ -128,6 +129,7 @@ export default function PaywallScreen() {
   }, []);
 
   const liveCatalogPlans = useAppStore((state) => state.liveCatalogPlans);
+  const userCurrency = detectUserCurrency();
 
   const getTierPricing = () => {
     const matchPlan = (intervalKey: string) =>
@@ -136,20 +138,24 @@ export default function PaywallScreen() {
     switch (tier) {
       case 'annual': {
         const lp = matchPlan('yearly');
+        const usd = lp && lp.priceUsd > 0 ? lp.priceUsd : 59.99;
+        const inr = lp && lp.priceInr > 0 ? lp.priceInr : 4999;
         return {
           id: lp?.id || 'plan_pro_annual',
           name: lp?.name || 'Tallgrame Pro Annual',
-          display: lp && lp.priceUsd > 0 ? `$${lp.priceUsd}` : '$59.99',
-          monthlyEquivalent: lp && lp.priceUsd > 0 ? `$${(lp.priceUsd / 12).toFixed(2)}/mo` : '$4.99/mo',
+          display: formatPlanPrice({ priceUsd: usd, priceInr: inr, storePriceString: rcPackage?.product?.priceString, currency: userCurrency }).display,
+          monthlyEquivalent: formatMonthlyEquivalent({ priceUsd: usd, priceInr: inr, interval: 'yearly', currency: userCurrency }),
           chats: lp ? `${lp.aiChatDailyLimit === -1 ? 'Unlimited' : lp.aiChatDailyLimit} chats/day` : '50 chats/day',
         };
       }
       case 'lifetime': {
         const lp = matchPlan('lifetime');
+        const usd = lp && lp.priceUsd > 0 ? lp.priceUsd : 149.99;
+        const inr = lp && lp.priceInr > 0 ? lp.priceInr : 12499;
         return {
           id: lp?.id || 'plan_lifetime',
           name: lp?.name || 'Tallgrame Lifetime VIP',
-          display: lp && lp.priceUsd > 0 ? `$${lp.priceUsd}` : '$149.99',
+          display: formatPlanPrice({ priceUsd: usd, priceInr: inr, currency: userCurrency }).display,
           monthlyEquivalent: 'One-time',
           chats: lp ? `${lp.aiChatDailyLimit === -1 ? 'Unlimited' : lp.aiChatDailyLimit} chats/day` : '100 chats/day',
         };
@@ -159,7 +165,7 @@ export default function PaywallScreen() {
         return {
           id: lp?.id || 'plan_free',
           name: lp?.name || 'Free Starter',
-          display: '$0',
+          display: formatPlanPrice({ priceUsd: 0, priceInr: 0, currency: userCurrency }).display,
           monthlyEquivalent: 'Forever',
           chats: lp ? `${lp.aiChatDailyLimit} chats/day` : '5 chats/day',
         };
@@ -167,11 +173,13 @@ export default function PaywallScreen() {
       case 'monthly':
       default: {
         const lp = matchPlan('monthly');
+        const usd = lp && lp.priceUsd > 0 ? lp.priceUsd : 9.99;
+        const inr = lp && lp.priceInr > 0 ? lp.priceInr : 799;
         return {
           id: lp?.id || 'plan_pro_monthly',
           name: lp?.name || 'Tallgrame Pro Monthly',
-          display: lp && lp.priceUsd > 0 ? `$${lp.priceUsd}` : '$9.99',
-          monthlyEquivalent: lp && lp.priceUsd > 0 ? `$${lp.priceUsd}/mo` : '$9.99/mo',
+          display: formatPlanPrice({ priceUsd: usd, priceInr: inr, currency: userCurrency }).display,
+          monthlyEquivalent: formatMonthlyEquivalent({ priceUsd: usd, priceInr: inr, interval: 'monthly', currency: userCurrency }),
           chats: lp ? `${lp.aiChatDailyLimit === -1 ? 'Unlimited' : lp.aiChatDailyLimit} chats/day` : '20 chats/day',
         };
       }
