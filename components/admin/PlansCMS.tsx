@@ -202,18 +202,18 @@ export function PlansCMS({ plans, onUpdatePlans }: PlansCMSProps) {
               <p className="text-xs text-slate-400 mt-1 line-clamp-2 leading-relaxed">{plan.tagline}</p>
             </div>
 
-            {/* Pricing Section */}
+            {/* Pricing Section (INR Primary + USD Secondary) */}
             <div className="bg-slate-950/50 border border-slate-800/80 rounded-xl p-3 mb-4">
               <div className="flex items-baseline gap-2">
                 <span className="text-2xl font-black text-white">
-                  ${plan.priceUsd.toFixed(2)}
+                  ₹{Number(plan.priceInr || 0).toLocaleString('en-IN')}
                 </span>
                 <span className="text-xs text-slate-400">
                   / {plan.interval}
                 </span>
               </div>
               <div className="flex items-center justify-between text-[11px] text-slate-400 mt-1 pt-1.5 border-t border-slate-800/60">
-                <span>₹{plan.priceInr.toLocaleString('en-IN')} INR</span>
+                <span>${Number(plan.priceUsd || 0).toFixed(2)} USD</span>
                 <span className="font-mono text-[10px] text-slate-400">
                   RC: {plan.revenuecatProductId || 'N/A'}
                 </span>

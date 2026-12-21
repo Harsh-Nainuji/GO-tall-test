@@ -33,6 +33,8 @@ interface ValidatedFoodRow {
   rowNum: number
   name: string
   servingSize: string
+  baseQuantity: number
+  unitLabel: string
   category: FoodItem['category']
   calories: number
   protein: number
@@ -42,6 +44,8 @@ interface ValidatedFoodRow {
   zinc: number
   vitaminD3: number
   clinicalRationale: string
+  source: string
+  isVerified: boolean
   isValid: boolean
   errors: string[]
 }
@@ -102,24 +106,24 @@ export function NutritionCMS({ foods, onUpdateFoods }: NutritionCMSProps) {
   // 1-CLICK TEMPLATE DOWNLOAD GENERATORS
   // -------------------------------------------------------------
   const downloadCSVTemplate = () => {
-    const headers = 'name,servingSize,category,calories,protein,carbs,fat,calcium,zinc,vitaminD3,clinicalRationale\n'
+    const headers = 'name,servingSize,baseQuantity,unitLabel,category,calories,protein,carbs,fat,calcium,zinc,vitaminD3,clinicalRationale,source,isVerified\n'
     const exampleRows = [
-      '"Greek Yogurt 0%","1 cup (200g)","High Protein",130,22,8,0,250,1.5,0,"Concentrated biological casein matrix supports nocturnal somatotropin pulse."',
-      '"Atlantic Salmon Fillet","150g","Bone Mineralization",280,34,0,15,20,0.9,570,"Dense EPA/DHA fatty acids and natural Vitamin D3 to stimulate epiphyseal mineralization."',
-      '"Raw California Almonds","1 handful (30g)","Bone Mineralization",173,6,6,15,76,0.9,0,"Dense magnesium and phosphorus source stabilizing hydroxyapatite bone crystal matrix."',
-      '"Low Fat Cottage Cheese","1 cup (200g)","Bedtime Anabolic",164,28,6,2.4,138,1.3,12,"Slow-digesting micellar casein maintains positive nitrogen balance during deep sleep."',
-      '"Pasture Raised Whole Eggs","2 large (100g)","Growth Micronutrients",143,12.6,0.8,9.5,56,1.3,82,"Bioavailable choline and complete branched-chain amino acids for chondrocyte proliferation."',
+      '"Greek Yogurt 0%","1 cup (200g)",200,"g","High Protein",130,22,8,0,250,1.5,0,"Concentrated biological casein matrix supports nocturnal somatotropin pulse.","admin",true',
+      '"Atlantic Salmon Fillet","150g",150,"g","Bone Mineralization",280,34,0,15,20,0.9,570,"Dense EPA/DHA fatty acids and natural Vitamin D3 to stimulate epiphyseal mineralization.","admin",true',
+      '"Vegetable Spring Roll","1 roll",1,"roll","Growth Micronutrients",154,3.2,18,7.5,22,0.4,0,"Standard vegetable roll serving — user can log 2 rolls or 3 rolls cleanly.","admin",true',
+      '"Warm Milk (Full Cream)","250 ml",250,"ml","Bedtime Anabolic",155,8.2,12,8.4,295,1.0,100,"Slow-digesting casein and calcium supporting overnight recovery.","admin",true',
+      '"Whole Eggs (Boiled)","2 large",2,"piece","Growth Micronutrients",143,12.6,0.8,9.5,56,1.3,82,"Bioavailable choline and complete branched-chain amino acids.","admin",true',
     ].join('\n')
 
     const blob = new Blob([headers + exampleRows], { type: 'text/csv;charset=utf-8;' })
     const url = URL.createObjectURL(blob)
     const link = document.createElement('a')
     link.setAttribute('href', url)
-    link.setAttribute('download', 'gotall_foods_template.csv')
+    link.setAttribute('download', 'tallgrame_foods_template.csv')
     document.body.appendChild(link)
     link.click()
     document.body.removeChild(link)
-    showToast('Downloaded Standard CSV Template!', 'success')
+    showToast('Downloaded Tallgrame v2.0 CSV Template!', 'success')
   }
 
   const downloadJSONTemplate = () => {
@@ -128,6 +132,8 @@ export function NutritionCMS({ foods, onUpdateFoods }: NutritionCMSProps) {
         {
           name: 'Greek Yogurt 0%',
           servingSize: '1 cup (200g)',
+          baseQuantity: 200,
+          unitLabel: 'g',
           category: 'High Protein',
           calories: 130,
           protein: 22,
@@ -137,32 +143,42 @@ export function NutritionCMS({ foods, onUpdateFoods }: NutritionCMSProps) {
           zinc: 1.5,
           vitaminD3: 0,
           clinicalRationale: 'Concentrated biological casein matrix supports nocturnal somatotropin pulse.',
+          source: 'admin',
+          isVerified: true,
         },
         {
-          name: 'Atlantic Salmon Fillet',
-          servingSize: '150g',
-          category: 'Bone Mineralization',
-          calories: 280,
-          protein: 34,
-          carbs: 0,
-          fat: 15,
-          calcium: 20,
-          zinc: 0.9,
-          vitaminD3: 570,
-          clinicalRationale: 'Dense EPA/DHA fatty acids and natural Vitamin D3 to stimulate epiphyseal mineralization.',
+          name: 'Vegetable Spring Roll',
+          servingSize: '1 roll',
+          baseQuantity: 1,
+          unitLabel: 'roll',
+          category: 'Growth Micronutrients',
+          calories: 154,
+          protein: 3.2,
+          carbs: 18,
+          fat: 7.5,
+          calcium: 22,
+          zinc: 0.4,
+          vitaminD3: 0,
+          clinicalRationale: 'Standard vegetable roll serving supporting flexible unit-based logging.',
+          source: 'admin',
+          isVerified: true,
         },
         {
-          name: 'Low Fat Cottage Cheese',
-          servingSize: '1 cup (200g)',
+          name: 'Warm Milk (Full Cream)',
+          servingSize: '250 ml',
+          baseQuantity: 250,
+          unitLabel: 'ml',
           category: 'Bedtime Anabolic',
-          calories: 164,
-          protein: 28,
-          carbs: 6,
-          fat: 2.4,
-          calcium: 138,
-          zinc: 1.3,
-          vitaminD3: 12,
-          clinicalRationale: 'Slow-digesting micellar casein maintains positive nitrogen balance during deep sleep.',
+          calories: 155,
+          protein: 8.2,
+          carbs: 12,
+          fat: 8.4,
+          calcium: 295,
+          zinc: 1.0,
+          vitaminD3: 100,
+          clinicalRationale: 'Slow-digesting casein and calcium supporting overnight recovery.',
+          source: 'admin',
+          isVerified: true,
         },
       ],
       null,
@@ -173,11 +189,11 @@ export function NutritionCMS({ foods, onUpdateFoods }: NutritionCMSProps) {
     const url = URL.createObjectURL(blob)
     const link = document.createElement('a')
     link.setAttribute('href', url)
-    link.setAttribute('download', 'gotall_foods_template.json')
+    link.setAttribute('download', 'tallgrame_foods_template.json')
     document.body.appendChild(link)
     link.click()
     document.body.removeChild(link)
-    showToast('Downloaded Standard JSON Template!', 'success')
+    showToast('Downloaded Tallgrame v2.0 JSON Template!', 'success')
   }
 
   // -------------------------------------------------------------
@@ -289,6 +305,8 @@ export function NutritionCMS({ foods, onUpdateFoods }: NutritionCMSProps) {
             rowNum: idx + 1,
             name,
             servingSize,
+            baseQuantity: Math.max(0.1, Number(item.baseQuantity) || 1),
+            unitLabel: String(item.unitLabel || 'serving').trim(),
             category,
             calories: isNaN(calories) ? 0 : calories,
             protein: isNaN(protein) ? 0 : protein,
@@ -298,6 +316,8 @@ export function NutritionCMS({ foods, onUpdateFoods }: NutritionCMSProps) {
             zinc: isNaN(zinc) ? 0 : zinc,
             vitaminD3: isNaN(vitaminD3) ? 0 : vitaminD3,
             clinicalRationale,
+            source: String(item.source || 'admin').trim(),
+            isVerified: item.isVerified !== false,
             isValid: errors.length === 0,
             errors,
           })
@@ -320,6 +340,8 @@ export function NutritionCMS({ foods, onUpdateFoods }: NutritionCMSProps) {
     const headers = parseCSVLine(lines[0]).map((h) => h.toLowerCase().replace(/[^a-z0-9]/g, ''))
     const nameIdx = headers.findIndex((h) => h.includes('name') || h.includes('food'))
     const servIdx = headers.findIndex((h) => h.includes('serv') || h.includes('portion'))
+    const baseQtyIdx = headers.findIndex((h) => h.includes('baseqty') || h.includes('basequantity'))
+    const unitIdx = headers.findIndex((h) => h.includes('unitlabel') || h === 'unit')
     const catIdx = headers.findIndex((h) => h.includes('cat'))
     const calIdx = headers.findIndex((h) => h.includes('cal'))
     const proIdx = headers.findIndex((h) => h.includes('prot'))
@@ -329,6 +351,8 @@ export function NutritionCMS({ foods, onUpdateFoods }: NutritionCMSProps) {
     const znIdx = headers.findIndex((h) => h.includes('zinc') || h === 'zn')
     const d3Idx = headers.findIndex((h) => h.includes('d3') || h.includes('vitamind'))
     const ratIdx = headers.findIndex((h) => h.includes('rationale') || h.includes('benefit') || h.includes('desc'))
+    const sourceIdx = headers.findIndex((h) => h === 'source')
+    const verifiedIdx = headers.findIndex((h) => h.includes('verified'))
 
     for (let i = 1; i < lines.length; i++) {
       const cols = parseCSVLine(lines[i])
@@ -382,10 +406,17 @@ export function NutritionCMS({ foods, onUpdateFoods }: NutritionCMSProps) {
         errors.push('Clinical rationale must be at least 10 characters')
       }
 
+      const baseQuantity = baseQtyIdx !== -1 && cols[baseQtyIdx] ? Math.max(0.1, parseFloat(cols[baseQtyIdx].trim()) || 1) : 1
+      const unitLabel = unitIdx !== -1 && cols[unitIdx] ? cols[unitIdx].trim() || 'serving' : 'serving'
+      const source = sourceIdx !== -1 && cols[sourceIdx] ? cols[sourceIdx].trim() || 'admin' : 'admin'
+      const isVerified = verifiedIdx !== -1 && cols[verifiedIdx] ? cols[verifiedIdx].trim().toLowerCase() !== 'false' : true
+
       rows.push({
         rowNum: i,
         name,
         servingSize,
+        baseQuantity,
+        unitLabel,
         category,
         calories,
         protein,
@@ -395,6 +426,8 @@ export function NutritionCMS({ foods, onUpdateFoods }: NutritionCMSProps) {
         zinc,
         vitaminD3,
         clinicalRationale,
+        source,
+        isVerified,
         isValid: errors.length === 0,
         errors,
       })
@@ -435,6 +468,8 @@ export function NutritionCMS({ foods, onUpdateFoods }: NutritionCMSProps) {
       id: `food-${Date.now()}-${idx + 1}`,
       name: r.name,
       servingSize: r.servingSize,
+      baseQuantity: r.baseQuantity || 1,
+      unitLabel: r.unitLabel || 'serving',
       category: r.category,
       calories: r.calories,
       protein: r.protein,
@@ -444,6 +479,8 @@ export function NutritionCMS({ foods, onUpdateFoods }: NutritionCMSProps) {
       zinc: r.zinc,
       vitaminD3: r.vitaminD3,
       clinicalRationale: r.clinicalRationale,
+      source: r.source || 'admin',
+      isVerified: r.isVerified !== false,
       active: true,
     }))
 

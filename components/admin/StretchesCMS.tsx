@@ -166,20 +166,20 @@ export function StretchesCMS({
 
   const downloadCSVTemplate = () => {
     const csvContent =
-      'title,category,targetZone,durationSeconds,intensity,clinicalBenefit,instructions,media_type,media_url\n' +
-      '"Prone Cobra Thoracic Arch","Height Growth","Lumbar Lordosis",45,"Beginner","Promotes lumbar lordosis and rehydrates intervertebral discs","Lie face down; Press palms to lift chest; Breathe deeply for 45 seconds","image","https://images.unsplash.com/photo-1544367567-0f2fcb009e0b?auto=format&fit=crop&w=800&q=80"\n' +
-      '"Dead Hang Bar Traction","Height Growth","Lumbar & Thoracic",60,"Beginner","Creates axial decompression across L1-L5 spinal column","Grip overhead bar shoulder-width; Allow feet to hang freely; Relax shoulders; Step down gently","video","https://commondatastorage.googleapis.com/gtv-videos-bucket/sample/ForBiggerBlazes.mp4"\n' +
-      '"Standing Axial Reach","Posture","Full Axial Column",45,"Beginner","De-rotates ribcage and elongates posterior longitudinal ligament before sleep","Stand tall; Interlock fingers overhead palms facing ceiling; Reach upward rising on balls of feet","image","https://images.unsplash.com/photo-1518611012118-696072aa579a?auto=format&fit=crop&w=800&q=80"'
+      'title,category,tag,targetZone,durationSeconds,intensity,clinicalBenefit,instructions,contraindications,media_type,media_url\n' +
+      '"Prone Cobra Thoracic Arch","Height Growth","Spine Extension","Lumbar Lordosis",45,"Beginner","Promotes lumbar lordosis and rehydrates intervertebral discs","Lie face down; Press palms to lift chest; Breathe deeply for 45 seconds","Stop if sharp lower-back pain occurs","image","https://images.unsplash.com/photo-1544367567-0f2fcb009e0b?auto=format&fit=crop&w=800&q=80"\n' +
+      '"Dead Hang Bar Traction","Height Growth","Axial Traction","Lumbar & Thoracic",60,"Beginner","Creates axial decompression across L1-L5 spinal column","Grip overhead bar shoulder-width; Allow feet to hang freely; Relax shoulders; Step down gently","Consult a doctor if you have shoulder instability","video","https://commondatastorage.googleapis.com/gtv-videos-bucket/sample/ForBiggerBlazes.mp4"\n' +
+      '"Standing Axial Reach","Posture","Decompression","Full Axial Column",45,"Beginner","De-rotates ribcage and elongates posterior longitudinal ligament before sleep","Stand tall; Interlock fingers overhead palms facing ceiling; Reach upward rising on balls of feet","None","image","https://images.unsplash.com/photo-1518611012118-696072aa579a?auto=format&fit=crop&w=800&q=80"'
 
     const blob = new Blob([csvContent], { type: 'text/csv;charset=utf-8;' })
     const url = URL.createObjectURL(blob)
     const link = document.createElement('a')
     link.setAttribute('href', url)
-    link.setAttribute('download', 'gotall_workouts_template.csv')
+    link.setAttribute('download', 'tallgrame_workouts_template.csv')
     document.body.appendChild(link)
     link.click()
     document.body.removeChild(link)
-    showToast('Downloaded CSV Template!', 'success')
+    showToast('Downloaded Tallgrame v2.0 Workouts CSV Template!', 'success')
   }
 
   const downloadJSONTemplate = () => {
@@ -188,6 +188,7 @@ export function StretchesCMS({
         {
           title: 'Prone Cobra Thoracic Arch',
           category: 'Height Growth',
+          tag: 'Spine Extension',
           targetZone: 'Lumbar Lordosis',
           durationSeconds: 45,
           intensity: 'Beginner',
@@ -197,12 +198,14 @@ export function StretchesCMS({
             'Press palms to lift chest',
             'Breathe deeply into abdomen for 45 seconds',
           ],
+          contraindications: 'Stop if sharp lower-back pain occurs',
           media_type: 'image',
           media_url: 'https://images.unsplash.com/photo-1544367567-0f2fcb009e0b?auto=format&fit=crop&w=800&q=80',
         },
         {
           title: 'Dead Hang Bar Traction',
           category: 'Height Growth',
+          tag: 'Axial Traction',
           targetZone: 'Lumbar & Thoracic',
           durationSeconds: 60,
           intensity: 'Beginner',
@@ -213,6 +216,7 @@ export function StretchesCMS({
             'Relax shoulders and spine',
             'Step down smoothly',
           ],
+          contraindications: 'Consult a doctor if you have shoulder instability',
           media_type: 'video',
           media_url: 'https://commondatastorage.googleapis.com/gtv-videos-bucket/sample/ForBiggerBlazes.mp4',
         },
@@ -225,11 +229,11 @@ export function StretchesCMS({
     const url = URL.createObjectURL(blob)
     const link = document.createElement('a')
     link.setAttribute('href', url)
-    link.setAttribute('download', 'gotall_workouts_template.json')
+    link.setAttribute('download', 'tallgrame_workouts_template.json')
     document.body.appendChild(link)
     link.click()
     document.body.removeChild(link)
-    showToast('Downloaded JSON Template!', 'success')
+    showToast('Downloaded Tallgrame v2.0 Workouts JSON Template!', 'success')
   }
 
   const parseCSVLine = (text: string): string[] => {

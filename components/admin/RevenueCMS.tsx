@@ -1,21 +1,16 @@
 'use client'
 
 import React, { useState, useMemo } from 'react'
-import { motion } from 'framer-motion'
 import {
+  IndianRupee,
   DollarSign,
   TrendingUp,
   CreditCard,
   Users,
   Search,
   Download,
-  Calendar,
   CheckCircle2,
-  Filter,
-  ArrowUpRight,
-  ShieldCheck,
   Receipt,
-  Sparkles,
   RefreshCw,
 } from 'lucide-react'
 import { AdminPayment, SubscriptionPlan, UserBiometricProfile } from '@/lib/admin-store'
@@ -27,6 +22,28 @@ interface RevenueCMSProps {
   onRefresh?: () => void
 }
 
+const DEFAULT_USD_TO_INR = 84
+
+function detectDefaultCurrency(): 'INR' | 'USD' {
+  if (typeof Intl === 'undefined') return 'INR'
+  try {
+    const { timeZone = '', locale = '' } = Intl.DateTimeFormat().resolvedOptions()
+    const tz = timeZone.toLowerCase()
+    const loc = locale.toLowerCase()
+    if (
+      tz === 'asia/kolkata' ||
+      tz === 'asia/calcutta' ||
+      tz.includes('india') ||
+      loc.endsWith('-in') ||
+      loc.includes('_in') ||
+      loc.startsWith('hi')
+    ) {
+      return 'INR'
+    }
+  } catch {}
+  return 'INR'
+}
+
 export function RevenueCMS({
   payments,
   plans,
@@ -35,57 +52,88 @@ export function RevenueCMS({
 }: RevenueCMSProps) {
   const [searchQuery, setSearchQuery] = useState('')
   const [selectedPlanFilter, setSelectedPlanFilter] = useState<string>('all')
-  const [selectedStatusFilter, setSelectedStatusFilter] = useState<string>('all')
+  const [displayCurrency, setDisplayCurrency] = useState<'INR' | 'USD'>(() => detectDefaultCurrency())
 
-  // Calculate high-level financial metrics
+  const formatMoney = (amount: number, currency: 'INR' | 'USD' = displayCurrency) => {
+    return new Intl.NumberFormat(currency === 'INR' ? 'en-IN' : 'en-US', {
+      style: 'currency',
+      currency,
+      maximumFractionDigits: 2,
+    }).format(amount)
+  }
+
+  /** Converts a payment row's minor-unit amount safely into the selected display currency */
+  const paymentAmountInDisplay = (p: AdminPayment, target: 'INR' | 'USD' = displayCurrency) => {
+    const rowCurrency = (p.currency || 'INR').toUpperCase() === 'USD' ? 'USD' : 'INR'
+    const major = (Number(p.amountPaise) || 0) / 100
+    if (rowCurrency === target) return major
+    return target === 'INR' ? major * DEFAULT_USD_TO_INR : major / DEFAULT_USD_TO_INR
+  }
+
+  /** Formats a single payment row in its own native currency (so ledger stays accurate) */
+  const formatNativePayment = (p: AdminPayment) => {
+    const rowCurrency: 'INR' | 'USD' =
+      (p.currency || 'INR').toUpperCase() === 'USD' ? 'USD' : 'INR'
+    const major = (Number(p.amountPaise) || 0) / 100
+    return formatMoney(major, rowCurrency)
+  }
+
+  // Calculate financial KPI metrics dynamically in the selected currency
   const stats = useMemo(() => {
-    let totalGrossCents = 0
+    let grossDisplay = 0
     let successfulCount = 0
 
     payments.forEach((p) => {
       const statusLower = (p.status || 'success').toLowerCase()
       if (statusLower === 'success' || statusLower === 'completed' || statusLower === 'succeeded') {
-        totalGrossCents += p.amountPaise || 0
+        grossDisplay += paymentAmountInDisplay(p, displayCurrency)
         successfulCount++
       }
     })
 
-    const grossRevenueUsd = totalGrossCents / 100
-
-    // Compute active paying users
     const payingUsers = users.filter(
       (u) => u.subscriptionTier && !u.subscriptionTier.toLowerCase().includes('free')
     )
     const payingCount = payingUsers.length || Math.max(0, successfulCount)
 
-    // Calculate MRR estimate
+    // Compute MRR from actual admin-configured plan prices (INR or USD)
     let estimatedMrr = 0
+    const monthlyPlan = plans.find((pl) => pl.interval === 'monthly')
+    const yearlyPlan = plans.find((pl) => pl.interval === 'yearly')
+    const monthlyPrice =
+      displayCurrency === 'INR'
+        ? (monthlyPlan?.priceInr || 799)
+        : (monthlyPlan?.priceUsd || 9.99)
+    const yearlyMonthlyPrice =
+      displayCurrency === 'INR'
+        ? (yearlyPlan?.priceInr || 4999) / 12
+        : (yearlyPlan?.priceUsd || 59.99) / 12
+
     payingUsers.forEach((u) => {
       if (u.subscriptionTier?.includes('Annual')) {
-        estimatedMrr += 4.99
+        estimatedMrr += yearlyMonthlyPrice
       } else if (u.subscriptionTier?.includes('Monthly')) {
-        estimatedMrr += 9.99
+        estimatedMrr += monthlyPrice
       }
     })
-    // Fallback if users list doesn't have tiers populated
+
     if (estimatedMrr === 0 && successfulCount > 0) {
-      estimatedMrr = successfulCount * 9.99
+      estimatedMrr = monthlyPrice
     }
 
     const estimatedArr = estimatedMrr * 12
-    const averageOrderValue = successfulCount > 0 ? grossRevenueUsd / successfulCount : 0
+    const averageOrderValue = successfulCount > 0 ? grossDisplay / successfulCount : 0
 
     return {
-      grossRevenueUsd,
+      grossDisplay,
       successfulCount,
       payingCount,
       estimatedMrr,
       estimatedArr,
       averageOrderValue,
     }
-  }, [payments, users])
+  }, [payments, users, plans, displayCurrency])
 
-  // Filter payments
   const filteredPayments = useMemo(() => {
     return payments.filter((p) => {
       const q = searchQuery.toLowerCase().trim()
@@ -101,25 +149,24 @@ export function RevenueCMS({
         selectedPlanFilter === 'all' ||
         p.planName?.toLowerCase().includes(selectedPlanFilter.toLowerCase())
 
-      const matchesStatus =
-        selectedStatusFilter === 'all' ||
-        (p.status || 'success').toLowerCase() === selectedStatusFilter.toLowerCase()
-
-      return matchesSearch && matchesPlan && matchesStatus
+      return matchesSearch && matchesPlan
     })
-  }, [payments, searchQuery, selectedPlanFilter, selectedStatusFilter])
+  }, [payments, searchQuery, selectedPlanFilter])
 
-  // Export CSV Handler
   const handleExportCSV = () => {
-    const headers = ['Transaction ID', 'Customer Email', 'Plan Name', 'Amount (USD)', 'Status', 'Date']
-    const rows = filteredPayments.map((p) => [
-      p.originalTransactionId || p.id,
-      p.userEmail || 'customer@gotall.app',
-      p.planName,
-      `$${(p.amountPaise / 100).toFixed(2)}`,
-      p.status || 'success',
-      new Date(p.createdAt).toISOString(),
-    ])
+    const headers = ['Transaction ID', 'Customer Email', 'Plan Name', 'Amount', 'Currency', 'Status', 'Date']
+    const rows = filteredPayments.map((p) => {
+      const rowCurr = (p.currency || 'INR').toUpperCase()
+      return [
+        p.originalTransactionId || p.id,
+        p.userEmail || 'customer@tallgrame.app',
+        p.planName,
+        ((Number(p.amountPaise) || 0) / 100).toFixed(2),
+        rowCurr,
+        p.status || 'success',
+        new Date(p.createdAt).toISOString(),
+      ]
+    })
 
     const csvContent =
       'data:text/csv;charset=utf-8,' +
@@ -128,24 +175,16 @@ export function RevenueCMS({
     const encodedUri = encodeURI(csvContent)
     const link = document.createElement('a')
     link.setAttribute('href', encodedUri)
-    link.setAttribute('download', `gotall_revenue_ledger_${Date.now()}.csv`)
+    link.setAttribute('download', `tallgrame_revenue_ledger_${displayCurrency.toLowerCase()}_${Date.now()}.csv`)
     document.body.appendChild(link)
     link.click()
     document.body.removeChild(link)
   }
 
-  const formatCurrency = (amount: number) => {
-    return new Intl.NumberFormat('en-US', {
-      style: 'currency',
-      currency: 'USD',
-      maximumFractionDigits: 2,
-    }).format(amount)
-  }
-
   const formatDate = (dateStr: string) => {
     try {
       const d = new Date(dateStr)
-      return d.toLocaleDateString('en-US', {
+      return d.toLocaleDateString(displayCurrency === 'INR' ? 'en-IN' : 'en-US', {
         month: 'short',
         day: 'numeric',
         year: 'numeric',
@@ -157,21 +196,46 @@ export function RevenueCMS({
     }
   }
 
+  const CurrencyIcon = displayCurrency === 'INR' ? IndianRupee : DollarSign
+
   return (
     <div className="space-y-6 max-w-7xl mx-auto p-2">
+      {/* Currency Switcher Bar */}
+      <div className="flex items-center justify-between bg-slate-900/60 border border-slate-800/80 rounded-2xl px-4 py-2.5">
+        <span className="text-xs text-slate-400 font-medium">
+          Showing revenue summary in{' '}
+          <strong className="text-slate-100">{displayCurrency === 'INR' ? 'Indian Rupees (₹ INR)' : 'US Dollars ($ USD)'}</strong>
+        </span>
+        <div className="flex items-center gap-1 bg-slate-950/80 border border-slate-800 rounded-xl p-1">
+          {(['INR', 'USD'] as const).map((curr) => (
+            <button
+              key={curr}
+              type="button"
+              onClick={() => setDisplayCurrency(curr)}
+              className={`px-3 py-1 rounded-lg text-xs font-bold transition-all cursor-pointer ${
+                displayCurrency === curr
+                  ? 'bg-cyan-500/20 text-cyan-300 border border-cyan-500/30'
+                  : 'text-slate-400 hover:text-slate-200'
+              }`}
+            >
+              {curr === 'INR' ? '₹ INR' : '$ USD'}
+            </button>
+          ))}
+        </div>
+      </div>
+
       {/* Financial Metric KPI Cards */}
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
-        {/* Gross Revenue */}
         <div className="p-5 rounded-2xl bg-slate-900/70 border border-slate-800/80 shadow-md flex flex-col justify-between">
           <div className="flex items-center justify-between text-slate-400">
             <span className="text-xs font-bold uppercase tracking-wider">Total Gross Revenue</span>
             <div className="w-9 h-9 rounded-xl bg-emerald-500/10 border border-emerald-500/20 text-emerald-400 flex items-center justify-center">
-              <DollarSign className="w-5 h-5 stroke-[2.2]" />
+              <CurrencyIcon className="w-5 h-5 stroke-[2.2]" />
             </div>
           </div>
           <div className="mt-3">
             <div className="text-2xl font-black text-slate-100 tracking-tight">
-              {formatCurrency(stats.grossRevenueUsd)}
+              {formatMoney(stats.grossDisplay)}
             </div>
             <div className="flex items-center gap-1.5 mt-1 text-[11px] font-semibold text-emerald-400">
               <TrendingUp className="w-3.5 h-3.5" />
@@ -180,7 +244,6 @@ export function RevenueCMS({
           </div>
         </div>
 
-        {/* Estimated MRR */}
         <div className="p-5 rounded-2xl bg-slate-900/70 border border-slate-800/80 shadow-md flex flex-col justify-between">
           <div className="flex items-center justify-between text-slate-400">
             <span className="text-xs font-bold uppercase tracking-wider">Estimated MRR</span>
@@ -190,16 +253,15 @@ export function RevenueCMS({
           </div>
           <div className="mt-3">
             <div className="text-2xl font-black text-slate-100 tracking-tight">
-              {formatCurrency(stats.estimatedMrr)}
+              {formatMoney(stats.estimatedMrr)}
               <span className="text-xs font-normal text-slate-500 ml-1">/mo</span>
             </div>
             <div className="mt-1 text-[11px] font-semibold text-slate-400">
-              ARR Run-Rate: {formatCurrency(stats.estimatedArr)}
+              ARR Run-Rate: {formatMoney(stats.estimatedArr)}
             </div>
           </div>
         </div>
 
-        {/* Active Paying Subscribers */}
         <div className="p-5 rounded-2xl bg-slate-900/70 border border-slate-800/80 shadow-md flex flex-col justify-between">
           <div className="flex items-center justify-between text-slate-400">
             <span className="text-xs font-bold uppercase tracking-wider">Active Paid Users</span>
@@ -218,7 +280,6 @@ export function RevenueCMS({
           </div>
         </div>
 
-        {/* Average Order Value */}
         <div className="p-5 rounded-2xl bg-slate-900/70 border border-slate-800/80 shadow-md flex flex-col justify-between">
           <div className="flex items-center justify-between text-slate-400">
             <span className="text-xs font-bold uppercase tracking-wider">Avg Transaction Value</span>
@@ -228,7 +289,7 @@ export function RevenueCMS({
           </div>
           <div className="mt-3">
             <div className="text-2xl font-black text-slate-100 tracking-tight">
-              {formatCurrency(stats.averageOrderValue)}
+              {formatMoney(stats.averageOrderValue)}
             </div>
             <div className="mt-1 text-[11px] font-semibold text-slate-400">
               {stats.successfulCount} total invoices recorded
@@ -253,6 +314,11 @@ export function RevenueCMS({
               (p.interval === 'lifetime' && pay.planName?.toLowerCase().includes('lifetime'))
             ).length
 
+            const planPriceText =
+              displayCurrency === 'INR'
+                ? formatMoney(p.priceInr || 0, 'INR')
+                : formatMoney(p.priceUsd || 0, 'USD')
+
             return (
               <div
                 key={p.id}
@@ -271,7 +337,7 @@ export function RevenueCMS({
                     )}
                   </div>
                   <p className="text-[11px] text-slate-400 mt-0.5">
-                    ${p.priceUsd} / {p.interval}
+                    {planPriceText} / {p.interval}
                   </p>
                 </div>
                 <div className="text-right">
@@ -286,7 +352,6 @@ export function RevenueCMS({
 
       {/* Transactions Ledger */}
       <div className="rounded-2xl bg-slate-900/70 border border-slate-800/80 shadow-md overflow-hidden">
-        {/* Ledger Toolbar */}
         <div className="p-4 border-b border-slate-800/80 flex flex-col md:flex-row items-center justify-between gap-3 bg-slate-950/40">
           <div className="flex items-center gap-2 w-full md:w-auto">
             <div className="relative w-full md:w-72">
@@ -300,7 +365,6 @@ export function RevenueCMS({
               />
             </div>
 
-            {/* Plan Filter */}
             <select
               value={selectedPlanFilter}
               onChange={(e) => setSelectedPlanFilter(e.target.value)}
@@ -335,7 +399,6 @@ export function RevenueCMS({
           </div>
         </div>
 
-        {/* Table View */}
         <div className="overflow-x-auto">
           <table className="w-full text-left text-xs">
             <thead className="bg-slate-950/80 text-slate-400 uppercase text-[10px] tracking-wider border-b border-slate-800">
@@ -361,7 +424,7 @@ export function RevenueCMS({
                 </tr>
               ) : (
                 filteredPayments.map((p) => {
-                  const displayAmount = `$${(p.amountPaise / 100).toFixed(2)}`
+                  const displayAmount = formatNativePayment(p)
                   const txnCode = p.originalTransactionId || p.id
 
                   const isAnnual = p.planName?.toLowerCase().includes('annual')
