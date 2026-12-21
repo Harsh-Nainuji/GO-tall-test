@@ -49,6 +49,7 @@ interface ValidatedFoodRow {
 export function NutritionCMS({ foods, onUpdateFoods }: NutritionCMSProps) {
   const [search, setSearch] = useState('')
   const [selectedCategory, setSelectedCategory] = useState<string>('all')
+  const [verificationFilter, setVerificationFilter] = useState<'all' | 'verified' | 'pending'>('all')
   const [selectedFoodIds, setSelectedFoodIds] = useState<Set<string>>(new Set())
   const [isModalOpen, setIsModalOpen] = useState(false)
   const [editingFood, setEditingFood] = useState<FoodItem | null>(null)
@@ -84,6 +85,8 @@ export function NutritionCMS({ foods, onUpdateFoods }: NutritionCMSProps) {
   // Single Item Form State
   const [formName, setFormName] = useState('')
   const [formServing, setFormServing] = useState('')
+  const [formBaseQuantity, setFormBaseQuantity] = useState(1)
+  const [formUnitLabel, setFormUnitLabel] = useState('serving')
   const [formCategory, setFormCategory] = useState<FoodItem['category']>('High Protein')
   const [formCalories, setFormCalories] = useState(150)
   const [formProtein, setFormProtein] = useState(20)
@@ -461,6 +464,8 @@ export function NutritionCMS({ foods, onUpdateFoods }: NutritionCMSProps) {
     setEditingFood(null)
     setFormName('')
     setFormServing('100g')
+    setFormBaseQuantity(100)
+    setFormUnitLabel('g')
     setFormCategory('High Protein')
     setFormCalories(150)
     setFormProtein(20)
@@ -480,6 +485,8 @@ export function NutritionCMS({ foods, onUpdateFoods }: NutritionCMSProps) {
     setEditingFood(food)
     setFormName(food.name)
     setFormServing(food.servingSize)
+    setFormBaseQuantity(Number(food.baseQuantity) || 1)
+    setFormUnitLabel(food.unitLabel || 'serving')
     setFormCategory(food.category)
     setFormCalories(food.calories)
     setFormProtein(food.protein)
@@ -514,6 +521,8 @@ export function NutritionCMS({ foods, onUpdateFoods }: NutritionCMSProps) {
             ...f,
             name: finalName,
             servingSize: finalServing,
+            baseQuantity: Math.max(0.1, Number(formBaseQuantity) || 1),
+            unitLabel: formUnitLabel.trim() || 'serving',
             category: formCategory,
             calories: Number(formCalories) || 0,
             protein: Number(formProtein) || 0,
@@ -534,7 +543,11 @@ export function NutritionCMS({ foods, onUpdateFoods }: NutritionCMSProps) {
         id: `food-${Date.now()}`,
         name: finalName,
         servingSize: finalServing,
+        baseQuantity: Math.max(0.1, Number(formBaseQuantity) || 1),
+        unitLabel: formUnitLabel.trim() || 'serving',
         category: formCategory,
+        source: 'admin',
+        isVerified: true,
         calories: Number(formCalories) || 0,
         protein: Number(formProtein) || 0,
         carbs: Number(formCarbs) || 0,
@@ -556,10 +569,9 @@ export function NutritionCMS({ foods, onUpdateFoods }: NutritionCMSProps) {
       onUpdateFoods(foods.filter((f) => f.id !== id))
       showToast('Food removed from database.', 'success')
 
-      const token = typeof window !== 'undefined' ? sessionStorage.getItem('gotall_admin_token') || 'GoTall@Admin2026' : ''
       fetch(`/api/admin/meals?id=${encodeURIComponent(id)}`, {
         method: 'DELETE',
-        headers: { 'x-admin-token': token },
+        credentials: 'include',
       }).catch((err) => console.warn('Failed deleting meal from Supabase:', err))
     }
   }
@@ -592,11 +604,10 @@ export function NutritionCMS({ foods, onUpdateFoods }: NutritionCMSProps) {
     setSelectedFoodIds(new Set())
     showToast(`Deleted ${idsToDelete.length} food items successfully!`, 'success')
 
-    const token = typeof window !== 'undefined' ? sessionStorage.getItem('gotall_admin_token') || 'GoTall@Admin2026' : ''
     for (const id of idsToDelete) {
       fetch(`/api/admin/meals?id=${encodeURIComponent(id)}`, {
         method: 'DELETE',
-        headers: { 'x-admin-token': token },
+        credentials: 'include',
       }).catch(() => {})
     }
   }
@@ -607,13 +618,30 @@ export function NutritionCMS({ foods, onUpdateFoods }: NutritionCMSProps) {
     )
   }
 
+  const handleApproveFood = (id: string) => {
+    onUpdateFoods(
+      foods.map((f) =>
+        f.id === id ? { ...f, isVerified: true, active: true } : f
+      )
+    )
+    showToast('Community food verified and approved for all users.', 'success')
+  }
+
+  const pendingReviewCount = foods.filter((f) => f.isVerified === false).length
+
   const filteredFoods = foods.filter((f) => {
     const matchesSearch =
       f.name.toLowerCase().includes(search.toLowerCase()) ||
       f.clinicalRationale.toLowerCase().includes(search.toLowerCase()) ||
       f.category.toLowerCase().includes(search.toLowerCase())
     const matchesCategory = selectedCategory === 'all' || f.category === selectedCategory
-    return matchesSearch && matchesCategory
+    const matchesVerification =
+      verificationFilter === 'all'
+        ? true
+        : verificationFilter === 'pending'
+          ? f.isVerified === false
+          : f.isVerified !== false
+    return matchesSearch && matchesCategory && matchesVerification
   })
 
   return (
@@ -665,6 +693,29 @@ export function NutritionCMS({ foods, onUpdateFoods }: NutritionCMSProps) {
             <option value="Bedtime Anabolic">Bedtime Anabolic</option>
             <option value="Growth Micronutrients">Growth Micronutrients</option>
           </select>
+
+          <div className="flex items-center gap-1 bg-slate-900/80 border border-slate-700/60 rounded-xl p-1">
+            {([
+              { id: 'all', label: `All (${foods.length})` },
+              { id: 'verified', label: 'Verified' },
+              { id: 'pending', label: `Pending (${pendingReviewCount})` },
+            ] as const).map((tab) => (
+              <button
+                key={tab.id}
+                type="button"
+                onClick={() => setVerificationFilter(tab.id)}
+                className={`px-2.5 py-1 rounded-lg text-[11px] font-bold transition-all cursor-pointer ${
+                  verificationFilter === tab.id
+                    ? tab.id === 'pending' && pendingReviewCount > 0
+                      ? 'bg-amber-500/25 text-amber-300'
+                      : 'bg-cyan-500/20 text-cyan-300'
+                    : 'text-slate-400 hover:text-slate-200'
+                }`}
+              >
+                {tab.label}
+              </button>
+            ))}
+          </div>
         </div>
 
         <div className="flex items-center gap-2.5">
@@ -790,7 +841,18 @@ export function NutritionCMS({ foods, onUpdateFoods }: NutritionCMSProps) {
                       />
                     </td>
                     <td className="py-3.5 px-4">
-                      <div className="font-bold text-slate-100 text-sm">{food.name}</div>
+                      <div className="flex items-center gap-2">
+                        <span className="font-bold text-slate-100 text-sm">{food.name}</span>
+                        {food.isVerified === false ? (
+                          <span className="px-2 py-0.5 rounded-full text-[9.5px] font-bold bg-amber-500/20 text-amber-300 border border-amber-500/40">
+                            Pending Review
+                          </span>
+                        ) : (
+                          <span className="px-2 py-0.5 rounded-full text-[9.5px] font-bold bg-emerald-500/15 text-emerald-300 border border-emerald-500/30">
+                            Verified
+                          </span>
+                        )}
+                      </div>
                       <div className="text-[11px] text-slate-400 font-medium">{food.servingSize}</div>
                     </td>
 
@@ -847,6 +909,16 @@ export function NutritionCMS({ foods, onUpdateFoods }: NutritionCMSProps) {
 
                     <td className="py-3.5 px-5 text-right">
                       <div className="flex items-center justify-end gap-1.5">
+                        {food.isVerified === false && (
+                          <button
+                            onClick={() => handleApproveFood(food.id)}
+                            className="px-2 py-1 text-[10px] font-bold text-emerald-300 bg-emerald-500/15 hover:bg-emerald-500/25 border border-emerald-500/30 rounded-lg transition-colors cursor-pointer flex items-center gap-1"
+                            title="Approve & Verify Community Food"
+                          >
+                            <Check className="w-3 h-3" />
+                            Approve
+                          </button>
+                        )}
                         <button
                           onClick={() => openEditModal(food)}
                           className="p-1.5 text-slate-400 hover:text-blue-600 hover:bg-blue-50 rounded-lg transition-colors cursor-pointer"
@@ -1242,6 +1314,30 @@ export function NutritionCMS({ foods, onUpdateFoods }: NutritionCMSProps) {
                         placeholder="e.g. 1 cup (200g)"
                         value={formServing}
                         onChange={(e) => setFormServing(e.target.value)}
+                        className="w-full px-3.5 py-2.5 bg-slate-950 border border-slate-700 rounded-xl text-slate-100 font-medium focus:outline-none focus:ring-2 focus:ring-cyan-500/20 focus:border-cyan-400"
+                      />
+                    </div>
+                  </div>
+
+                  <div className="grid grid-cols-2 gap-4">
+                    <div>
+                      <label className="block font-bold text-slate-300 uppercase tracking-wider mb-1">Base Quantity (Mobile Scaling)</label>
+                      <input
+                        type="number"
+                        min="0.1"
+                        step="0.1"
+                        value={formBaseQuantity}
+                        onChange={(e) => setFormBaseQuantity(Number(e.target.value))}
+                        className="w-full px-3.5 py-2.5 bg-slate-950 border border-slate-700 rounded-xl text-slate-100 font-medium focus:outline-none focus:ring-2 focus:ring-cyan-500/20 focus:border-cyan-400"
+                      />
+                    </div>
+                    <div>
+                      <label className="block font-bold text-slate-300 uppercase tracking-wider mb-1">Serving Unit</label>
+                      <input
+                        type="text"
+                        placeholder="g, ml, bowl, piece, roll, serving"
+                        value={formUnitLabel}
+                        onChange={(e) => setFormUnitLabel(e.target.value)}
                         className="w-full px-3.5 py-2.5 bg-slate-950 border border-slate-700 rounded-xl text-slate-100 font-medium focus:outline-none focus:ring-2 focus:ring-cyan-500/20 focus:border-cyan-400"
                       />
                     </div>

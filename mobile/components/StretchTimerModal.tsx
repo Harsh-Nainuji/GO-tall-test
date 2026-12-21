@@ -1,33 +1,27 @@
-// ✓ Modal rules applied — GlassCard, ScrollView, 85% maxHeight, SlideInDown
-import React, { useState, useEffect, useRef } from 'react';
+import React, { useEffect, useState } from 'react';
 import {
-  View,
+  Modal,
+  Platform,
+  Pressable,
+  ScrollView,
+  StyleSheet,
   Text,
   TouchableOpacity,
-  StyleSheet,
-  Linking,
+  View,
 } from 'react-native';
+import { SafeAreaView } from 'react-native-safe-area-context';
 import { LinearGradient } from 'expo-linear-gradient';
 import { Image } from 'expo-image';
-import {
-  Play,
-  Pause,
-  RotateCcw,
-  CheckCircle2,
-  ShieldCheck,
-  ShieldAlert,
-  Sparkles,
-  Film,
-  FileImage,
-  Activity,
-  Layers,
-} from 'lucide-react-native';
-import BottomSheet from './ui/BottomSheet';
-import CircularProgressRingGlass from './CircularProgressRingGlass';
-import { useAppStore, StretchExercise } from '../lib/store';
-import { colors } from '../lib/theme';
-import { haptics } from '../lib/animations';
 import { useVideoPlayer, VideoView } from 'expo-video';
+import Svg, { Circle, Ellipse, Path, Rect } from 'react-native-svg';
+import Animated, { FadeInDown, useReducedMotion } from 'react-native-reanimated';
+import { ArrowLeft, Check, Pause, Play, ShieldAlert, ShieldCheck, SkipForward } from 'lucide-react-native';
+
+import { useAppStore, StretchExercise } from '../lib/store';
+import { useSafeLayout } from '../hooks/useSafeLayout';
+import { choreography, haptics } from '../lib/animations';
+import { skyColors, skyFonts } from '../lib/theme';
+import SkyRadialGlow from './sky/SkyRadialGlow';
 
 function ExerciseVideoPlayer({ uri }: { uri: string }) {
   const player = useVideoPlayer(uri, (p) => {
@@ -46,6 +40,22 @@ function ExerciseVideoPlayer({ uri }: { uri: string }) {
   );
 }
 
+function DefaultStretchSilhouette() {
+  return (
+    <Svg width={146} height={146} viewBox="0 0 200 200" fill="none">
+      <Ellipse cx={105} cy={182} rx={58} ry={8} fill="#DCE8F7" />
+      <Circle cx={48} cy={82} r={14} fill="#3B536D" />
+      <Path d="M62 76 L58 148" stroke="#3B536D" strokeWidth={13} strokeLinecap="round" />
+      <Path d="M72 78 L68 150" stroke="#5A7189" strokeWidth={11} strokeLinecap="round" />
+      <Path d="M62 66 Q95 44 134 56 L128 84 Q96 76 68 86 Z" fill="#158DF2" />
+      <Path d="M62 66 Q80 54 102 54 L96 78 Q78 78 68 86 Z" fill="#67B8FF" />
+      <Path d="M124 60 L122 174" stroke="#158DF2" strokeWidth={20} strokeLinecap="round" />
+      <Path d="M134 62 L134 174" stroke="#0E7AE0" strokeWidth={16} strokeLinecap="round" />
+      <Path d="M112 176 L142 176" stroke="#041E3A" strokeWidth={8} strokeLinecap="round" />
+    </Svg>
+  );
+}
+
 interface StretchTimerModalProps {
   visible: boolean;
   exercise: StretchExercise | null;
@@ -59,15 +69,18 @@ export default function StretchTimerModal({
   targetDateStr,
   onClose,
 }: StretchTimerModalProps) {
+  const safeLayout = useSafeLayout();
+  const reduceMotion = useReducedMotion();
+
   const markStretchComplete = useAppStore((state) => state.markStretchComplete);
   const completedStretches = useAppStore((state) => state.completedStretches);
   const completedStretchesByDate = useAppStore((state) => state.completedStretchesByDate) || {};
   const activeCompletedIds = targetDateStr
-    ? (completedStretchesByDate[targetDateStr] || [])
+    ? completedStretchesByDate[targetDateStr] || []
     : completedStretches;
 
-  const initialSeconds = exercise?.durationSeconds || 60;
-  const [timeLeft, setTimeLeft] = useState(initialSeconds);
+  const totalDuration = exercise?.durationSeconds || 60;
+  const [timeLeft, setTimeLeft] = useState(totalDuration);
   const [isRunning, setIsRunning] = useState(false);
   const [isCompleted, setIsCompleted] = useState(false);
 
@@ -104,10 +117,12 @@ export default function StretchTimerModal({
     };
   }, [isRunning, timeLeft, exercise, markStretchComplete, targetDateStr]);
 
-  if (!exercise) return null;
+  if (!visible || !exercise) return null;
 
-  const totalDuration = exercise.durationSeconds || 60;
-  const progressPct = Math.round(((totalDuration - timeLeft) / totalDuration) * 100);
+  const progressPct = Math.max(
+    0,
+    Math.min(100, Math.round(((totalDuration - timeLeft) / Math.max(1, totalDuration)) * 100))
+  );
 
   const formatTime = (secs: number) => {
     const m = Math.floor(secs / 60);
@@ -116,8 +131,8 @@ export default function StretchTimerModal({
   };
 
   const handleToggleTimer = () => {
-    haptics.ctaPress();
-    setIsRunning(!isRunning);
+    haptics.control();
+    setIsRunning((v) => !v);
   };
 
   const handleResetTimer = () => {
@@ -129,437 +144,484 @@ export default function StretchTimerModal({
   const handleManualComplete = () => {
     haptics.success();
     setIsRunning(false);
-    setTimeLeft(0);
     setIsCompleted(true);
+    setTimeLeft(0);
     markStretchComplete(Number(exercise.id), targetDateStr);
   };
 
-  const isVideo = exercise.media_type === 'video' && !!exercise.media_url;
-  const isImageOrGif = (exercise.media_type === 'image' || exercise.media_type === 'gif') && !!exercise.media_url;
+  const mediaUrl = (exercise as any).videoUrl || (exercise as any).mediaUrl || (exercise as any).video_url || (exercise as any).media_url;
+  const mediaType = (exercise as any).mediaType || (exercise as any).media_type;
+  const isVideo =
+    mediaType === 'video' || (typeof mediaUrl === 'string' && /\.(mp4|mov|webm)(\?|$)/i.test(mediaUrl));
+
+  const stepsList: string[] = Array.isArray((exercise as any).instructions) && (exercise as any).instructions.length > 0
+    ? (exercise as any).instructions
+    : Array.isArray((exercise as any).steps) && (exercise as any).steps.length > 0
+      ? (exercise as any).steps
+      : [
+        'Stand or position yourself cleanly with your spine lengthened.',
+        'Inhale deeply and ease into the posture without bouncing.',
+        'Hold steadily while maintaining slow, controlled breathing.',
+        'Release gently when the timer finishes and reset your posture.',
+      ];
+
+  const clinicalNote =
+    (exercise as any).clinicalNote ||
+    (exercise as any).benefit ||
+    (exercise as any).description ||
+    'Gentle axial decompression relieves intervertebral disc tension and supports upright spinal alignment.';
+
+  const contraindication = (exercise as any).contraindications || (exercise as any).caution;
 
   return (
-    <BottomSheet
-      visible={visible}
-      onClose={onClose}
-      title={exercise.title}
-      subtitle={`${exercise.category} • ${exercise.targetZone}`}
-      footer={
-        <TouchableOpacity
-          activeOpacity={0.8}
-          onPress={() => {
-            haptics.selection();
-            onClose();
-          }}
-          style={styles.doneBtn}
-          accessibilityLabel="Save and close exercise"
-          accessibilityRole="button"
-        >
-          <Text style={styles.doneBtnText}>
-            {isCompleted ? 'Done ✓ Save progress' : 'Close stretch'}
-          </Text>
-        </TouchableOpacity>
-      }
-    >
-      <View style={styles.bodyContainer}>
-        {/* MEDIA VIEWER */}
-        <View style={styles.mediaContainer}>
-          {isVideo ? (
-            <ExerciseVideoPlayer uri={exercise.media_url!} />
-          ) : isImageOrGif ? (
-            <Image
-              source={{ uri: exercise.media_url! }}
-              style={styles.mediaPlayer}
-              contentFit="cover"
-              transition={300}
-              cachePolicy="memory-disk"
-              accessibilityRole="image"
-              accessibilityLabel={`Form guide for ${exercise.title}`}
-            />
-          ) : (
-            <LinearGradient
-              colors={['#1E293B', '#0F172A']}
-              style={styles.fallbackMedia}
-            >
-              <View style={styles.fallbackCenterContent}>
-                <View style={styles.fallbackIconWrap}>
-                  <Activity size={28} color="#38BDF8" />
-                </View>
-                <Text style={styles.fallbackTitle}>Follow the exercise form</Text>
-              </View>
-            </LinearGradient>
-          )}
+    <Modal visible={visible} animationType="slide" onRequestClose={onClose} statusBarTranslucent>
+      <View style={styles.root}>
+        <SkyRadialGlow opacity={0.16} heightRatio={0.55} />
 
-          <View style={styles.mediaOverlayBadge}>
-            {isVideo ? (
-              <>
-                <Film size={11} color="#FFFFFF" />
-                <Text style={styles.mediaOverlayText}>Video Guide</Text>
-              </>
-            ) : isImageOrGif ? (
-              <>
-                <FileImage size={11} color="#FFFFFF" />
-                <Text style={styles.mediaOverlayText}>Photo Form</Text>
-              </>
-            ) : (
-              <>
-                <Layers size={11} color="#FFFFFF" />
-                <Text style={styles.mediaOverlayText}>Form Guide</Text>
-              </>
-            )}
-          </View>
-        </View>
-
-        {/* TIMER SECTION */}
-        <View style={styles.timerCard}>
-          <View style={styles.timerGaugeWrap}>
-            <CircularProgressRingGlass
-              size={130}
-              strokeWidth={10}
-              percentage={progressPct}
-              color={isCompleted ? colors.green600 : isRunning ? colors.blue600 : colors.blue500}
-              gradientSecondary={isCompleted ? '#34D399' : '#38BDF8'}
-              valueText={formatTime(timeLeft)}
-              unitText={isCompleted ? 'Done!' : isRunning ? 'Remaining' : 'Ready'}
-              label={isCompleted ? 'Goal hit' : `${totalDuration}s goal`}
-            />
-          </View>
-
-          {/* Controls */}
-          <View style={styles.controlsRow}>
+        <SafeAreaView edges={['top', 'left', 'right']} style={styles.safeTop}>
+          {/* Top Bar — exact exercise-timer.html */}
+          <View style={styles.topBar}>
             <TouchableOpacity
-              activeOpacity={0.7}
-              onPress={handleResetTimer}
-              style={styles.iconCircleBtn}
-              accessibilityLabel="Reset timer"
+              onPress={() => {
+                haptics.selection();
+                setIsRunning(false);
+                onClose();
+              }}
+              style={styles.headerBtn}
               accessibilityRole="button"
+              accessibilityLabel="Back to Exercises"
             >
-              <RotateCcw size={16} color={colors.slate600} />
+              <ArrowLeft size={20} color={skyColors.textNavy} strokeWidth={2.4} />
             </TouchableOpacity>
 
-            <TouchableOpacity
-              activeOpacity={0.8}
-              onPress={handleToggleTimer}
-              style={[
-                styles.primaryTimerBtn,
-                isRunning ? styles.btnRunning : styles.btnPaused,
-              ]}
-              accessibilityLabel={isRunning ? 'Pause timer' : 'Start timer'}
-              accessibilityRole="button"
-            >
-              {isRunning ? (
-                <>
-                  <Pause size={16} color="#FFFFFF" />
-                  <Text style={styles.primaryTimerBtnText}>Pause</Text>
-                </>
-              ) : (
-                <>
-                  <Play size={16} color="#FFFFFF" />
-                  <Text style={styles.primaryTimerBtnText}>
-                    {timeLeft === totalDuration ? 'Start timer' : 'Resume'}
-                  </Text>
-                </>
-              )}
-            </TouchableOpacity>
-
-            <TouchableOpacity
-              activeOpacity={0.7}
-              onPress={handleManualComplete}
-              style={[
-                styles.iconCircleBtn,
-                isCompleted && styles.iconCircleBtnDone,
-              ]}
-              accessibilityLabel="Mark done"
-              accessibilityRole="button"
-            >
-              <CheckCircle2
-                size={18}
-                color={isCompleted ? '#FFFFFF' : colors.slate600}
-              />
-            </TouchableOpacity>
-          </View>
-
-          {isCompleted && (
-            <View style={styles.completeBanner}>
-              <Sparkles size={14} color="#059669" />
-              <Text style={styles.completeBannerText}>
-                Your stretch is done ✓
+            <View style={styles.titleStack}>
+              <Text style={styles.titleMain} numberOfLines={1}>
+                {exercise.title}
+              </Text>
+              <Text style={styles.titleSub}>
+                {(exercise as any).category || 'Spinal Decompression'} • {`${totalDuration}s`}
               </Text>
             </View>
-          )}
-        </View>
 
-        {/* CLINICAL NOTE */}
-        {exercise.clinicalBenefit ? (
-          <View style={styles.infoCard}>
-            <View style={styles.infoCardHeader}>
-              <ShieldCheck size={16} color={colors.blue600} />
-              <Text style={styles.infoCardTitle}>Clinical note</Text>
-            </View>
-            <Text style={styles.infoCardBody}>{exercise.clinicalBenefit}</Text>
+            <TouchableOpacity
+              onPress={handleManualComplete}
+              style={[styles.headerBtn, isCompleted && styles.headerBtnDone]}
+              accessibilityRole="button"
+              accessibilityLabel="Mark exercise complete"
+            >
+              {isCompleted ? (
+                <Check size={18} color="#FFFFFF" strokeWidth={2.8} />
+              ) : (
+                <Svg width={18} height={18} viewBox="0 0 24 24" fill="none">
+                  <Rect x={3} y={3} width={8} height={8} rx={2} fill="#041E3A" />
+                  <Rect x={13} y={3} width={8} height={8} rx={2} fill="#041E3A" />
+                  <Rect x={3} y={13} width={8} height={8} rx={2} fill="#041E3A" />
+                  <Rect x={13} y={13} width={8} height={8} rx={2} fill="#041E3A" />
+                </Svg>
+              )}
+            </TouchableOpacity>
           </View>
-        ) : null}
+        </SafeAreaView>
 
-        {/* STEPS */}
-        <View style={styles.stepsSection}>
-          <Text style={styles.stepsSectionTitle}>
-            How to do it ({exercise.instructions.length} steps)
-          </Text>
+        {/* Scrollable Middle Visual Stage */}
+        <ScrollView
+          contentContainerStyle={styles.visualStage}
+          showsVerticalScrollIndicator={false}
+        >
+          <Animated.View
+            entering={reduceMotion ? undefined : choreography.hero()}
+            style={styles.illustrationWrap}
+          >
+            {mediaUrl ? (
+              isVideo ? (
+                <ExerciseVideoPlayer uri={mediaUrl} />
+              ) : (
+                <Image source={{ uri: mediaUrl }} style={styles.mediaPlayer} contentFit="cover" />
+              )
+            ) : (
+              <DefaultStretchSilhouette />
+            )}
+          </Animated.View>
 
-          <View style={styles.stepsList}>
-            {exercise.instructions.map((step, idx) => (
-              <View key={idx} style={styles.stepItemRow}>
-                <View style={styles.stepIndexPill}>
-                  <Text style={styles.stepIndexText}>{idx + 1}</Text>
-                </View>
-                <Text style={styles.stepText}>{step}</Text>
+          <View style={styles.pagerDots}>
+            <View style={styles.dot} />
+            <View style={[styles.dot, styles.dotActive]} />
+          </View>
+
+          {/* Clinical Note Card */}
+          <Animated.View
+            entering={reduceMotion ? undefined : choreography.card(0)}
+            style={styles.clinicalCard}
+          >
+            <View style={styles.clinicalHead}>
+              <ShieldCheck size={16} color={skyColors.primaryBlue} strokeWidth={2.2} />
+              <Text style={styles.clinicalHeadText}>Clinical note</Text>
+            </View>
+            <Text style={styles.clinicalBody}>{clinicalNote}</Text>
+          </Animated.View>
+
+          {contraindication ? (
+            <View style={styles.cautionCard}>
+              <View style={styles.clinicalHead}>
+                <ShieldAlert size={16} color={skyColors.amber} strokeWidth={2.2} />
+                <Text style={styles.clinicalHeadText}>Safety note</Text>
               </View>
+              <Text style={styles.clinicalBody}>{String(contraindication)}</Text>
+            </View>
+          ) : null}
+
+          {/* Numbered Steps */}
+          <Text style={styles.stepsHead}>How to do it ({stepsList.length} steps)</Text>
+          <View style={styles.stepsList}>
+            {stepsList.map((stepText, idx) => (
+              <Animated.View
+                key={`step-${idx}`}
+                entering={reduceMotion ? undefined : FadeInDown.delay(180 + idx * 55).duration(340)}
+                style={styles.stepCard}
+              >
+                <View style={styles.stepNum}>
+                  <Text style={styles.stepNumText}>{idx + 1}</Text>
+                </View>
+                <Text style={styles.stepText}>{stepText}</Text>
+              </Animated.View>
             ))}
           </View>
-        </View>
+        </ScrollView>
 
-        {/* CAUTION */}
-        {exercise.contraindications && (
-          <View style={styles.cautionCard}>
-            <ShieldAlert size={15} color={colors.amber600} />
-            <Text style={styles.cautionText}>
-              <Text style={styles.cautionBold}>Caution: </Text>
-              {exercise.contraindications}
-            </Text>
+        {/* Bottom Timer Panel — Safe-area cleared for Android 3-button & iOS Home Indicator */}
+        <View
+          style={[
+            styles.timerPanel,
+            { paddingBottom: safeLayout.sheetBottomPadding + 8 },
+          ]}
+        >
+          <Text style={styles.stepCounter}>
+            {isCompleted ? 'Completed ✓' : isRunning ? 'Hold steady' : 'Ready to start'}
+          </Text>
+          <Text style={styles.countdown} maxFontSizeMultiplier={1.1}>
+            {formatTime(timeLeft)}
+          </Text>
+
+          <View style={styles.scrubTrack}>
+            <View style={[styles.scrubFill, { width: `${Math.max(4, progressPct)}%` }]}>
+              <View style={styles.scrubThumb} />
+            </View>
           </View>
-        )}
+
+          <View style={styles.controlsRow}>
+            <TouchableOpacity
+              onPress={handleResetTimer}
+              style={styles.resetBtn}
+              accessibilityRole="button"
+              accessibilityLabel="Reset Timer"
+            >
+              <Text style={styles.resetBtnText}>Reset</Text>
+            </TouchableOpacity>
+
+            <Pressable
+              onPress={handleToggleTimer}
+              accessibilityRole="button"
+              accessibilityLabel={isRunning ? 'Pause Timer' : 'Start Timer'}
+              style={({ pressed }) => [styles.playShadow, pressed && { transform: [{ scale: 0.94 }] }]}
+            >
+              <LinearGradient
+                colors={['#2B9BF7', '#158DF2']}
+                start={{ x: 0.5, y: 0 }}
+                end={{ x: 0.5, y: 1 }}
+                style={styles.playBtn}
+              >
+                {isRunning ? (
+                  <Pause size={28} color="#FFFFFF" fill="#FFFFFF" />
+                ) : (
+                  <Play size={28} color="#FFFFFF" fill="#FFFFFF" style={{ marginLeft: 3 }} />
+                )}
+              </LinearGradient>
+            </Pressable>
+
+            <TouchableOpacity
+              onPress={handleManualComplete}
+              style={styles.skipBtn}
+              accessibilityRole="button"
+              accessibilityLabel="Complete Exercise"
+            >
+              {isCompleted ? (
+                <Check size={22} color={skyColors.primaryBlue} strokeWidth={2.8} />
+              ) : (
+                <SkipForward size={20} color={skyColors.textNavy} fill={skyColors.textNavy} />
+              )}
+            </TouchableOpacity>
+          </View>
+        </View>
       </View>
-    </BottomSheet>
+    </Modal>
   );
 }
 
 const styles = StyleSheet.create({
-  bodyContainer: {
-    gap: 16,
+  root: {
+    flex: 1,
+    backgroundColor: skyColors.bgApp,
   },
-  mediaContainer: {
-    width: '100%',
-    height: 180,
-    borderRadius: 20,
+  safeTop: {},
+  topBar: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+    paddingTop: 6,
+    paddingHorizontal: 20,
+    paddingBottom: 10,
+    gap: 12,
+  },
+  headerBtn: {
+    width: 42,
+    height: 42,
+    borderRadius: 14,
+    backgroundColor: '#FFFFFF',
+    borderWidth: 1,
+    borderColor: 'rgba(4, 30, 58, 0.06)',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  headerBtnDone: {
+    backgroundColor: skyColors.primaryBlue,
+    borderColor: skyColors.primaryBlue,
+  },
+  titleStack: {
+    flex: 1,
+    alignItems: 'center',
+  },
+  titleMain: {
+    fontFamily: skyFonts.extraBold,
+    fontSize: 17,
+    color: skyColors.textNavy,
+    letterSpacing: -0.34,
+  },
+  titleSub: {
+    fontFamily: skyFonts.semiBold,
+    fontSize: 12,
+    color: skyColors.textSecondary,
+    marginTop: 1,
+  },
+  visualStage: {
+    paddingHorizontal: 18,
+    paddingTop: 6,
+    paddingBottom: 20,
+    alignItems: 'center',
+    gap: 12,
+  },
+  illustrationWrap: {
+    width: 164,
+    height: 164,
+    borderRadius: 28,
     overflow: 'hidden',
-    backgroundColor: '#0F172A',
-    position: 'relative',
+    alignItems: 'center',
+    justifyContent: 'center',
   },
   mediaPlayer: {
     width: '100%',
     height: '100%',
+    borderRadius: 24,
   },
-  fallbackMedia: {
+  pagerDots: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+  },
+  dot: {
+    width: 6,
+    height: 6,
+    borderRadius: 3,
+    backgroundColor: '#CBD9EA',
+  },
+  dotActive: {
+    width: 18,
+    backgroundColor: skyColors.primaryBlue,
+  },
+  clinicalCard: {
     width: '100%',
-    height: '100%',
-    justifyContent: 'center',
-    alignItems: 'center',
-  },
-  fallbackCenterContent: {
-    alignItems: 'center',
-    paddingHorizontal: 20,
-  },
-  fallbackIconWrap: {
-    width: 44,
-    height: 44,
-    borderRadius: 22,
-    backgroundColor: 'rgba(255, 255, 255, 0.1)',
-    alignItems: 'center',
-    justifyContent: 'center',
-    marginBottom: 8,
-  },
-  fallbackTitle: {
-    color: '#F8FAFC',
-    fontSize: 13,
-    fontWeight: '700',
-  },
-  videoLinkPill: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 6,
-    backgroundColor: colors.blue600,
-    paddingHorizontal: 12,
-    paddingVertical: 6,
-    borderRadius: 14,
-    marginTop: 8,
-  },
-  videoLinkText: {
-    color: '#FFFFFF',
-    fontSize: 11,
-    fontWeight: '700',
-  },
-  mediaOverlayBadge: {
-    position: 'absolute',
-    top: 10,
-    left: 10,
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 4,
-    backgroundColor: 'rgba(15, 23, 42, 0.75)',
-    paddingHorizontal: 8,
-    paddingVertical: 3,
-    borderRadius: 10,
-  },
-  mediaOverlayText: {
-    color: '#FFFFFF',
-    fontSize: 10,
-    fontWeight: '700',
-  },
-  timerCard: {
-    padding: 16,
-    backgroundColor: 'rgba(255, 255, 255, 0.70)',
-    borderRadius: 22,
+    backgroundColor: '#FFFFFF',
     borderWidth: 1,
-    borderColor: 'rgba(255, 255, 255, 0.9)',
-    alignItems: 'center',
+    borderColor: 'rgba(4, 30, 58, 0.06)',
+    borderRadius: 20,
+    paddingVertical: 14,
+    paddingHorizontal: 16,
   },
-  timerGaugeWrap: {
-    marginVertical: 4,
-  },
-  controlsRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'center',
-    gap: 12,
-    marginTop: 12,
+  cautionCard: {
     width: '100%',
-  },
-  iconCircleBtn: {
-    width: 44,
-    height: 44,
-    borderRadius: 22,
-    backgroundColor: colors.slate100,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  iconCircleBtnDone: {
-    backgroundColor: colors.green600,
-  },
-  primaryTimerBtn: {
-    flex: 1,
-    maxWidth: 180,
-    height: 44,
-    borderRadius: 22,
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'center',
-    gap: 8,
-  },
-  btnRunning: {
-    backgroundColor: colors.amber600,
-  },
-  btnPaused: {
-    backgroundColor: colors.blue600,
-  },
-  primaryTimerBtnText: {
-    color: '#FFFFFF',
-    fontSize: 13,
-    fontWeight: '700',
-  },
-  completeBanner: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 6,
-    marginTop: 12,
-    paddingHorizontal: 12,
-    paddingVertical: 6,
-    borderRadius: 12,
-    backgroundColor: '#ECFDF5',
-  },
-  completeBannerText: {
-    fontSize: 12,
-    fontWeight: '700',
-    color: '#059669',
-  },
-  infoCard: {
-    padding: 14,
-    backgroundColor: 'rgba(255, 255, 255, 0.70)',
-    borderRadius: 18,
+    backgroundColor: '#FFFBEB',
     borderWidth: 1,
-    borderColor: 'rgba(255, 255, 255, 0.85)',
+    borderColor: 'rgba(245, 158, 11, 0.25)',
+    borderRadius: 20,
+    paddingVertical: 14,
+    paddingHorizontal: 16,
   },
-  infoCardHeader: {
+  clinicalHead: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 6,
-    marginBottom: 4,
+    gap: 7,
+    marginBottom: 6,
   },
-  infoCardTitle: {
-    fontSize: 12,
-    fontWeight: '700',
-    color: colors.slate900,
+  clinicalHeadText: {
+    fontFamily: skyFonts.extraBold,
+    fontSize: 13.5,
+    color: skyColors.textNavy,
   },
-  infoCardBody: {
-    fontSize: 12,
-    color: colors.slate600,
+  clinicalBody: {
+    fontFamily: skyFonts.medium,
+    fontSize: 12.5,
+    color: skyColors.textSecondary,
     lineHeight: 18,
   },
-  stepsSection: {
-    gap: 8,
-  },
-  stepsSectionTitle: {
-    fontSize: 13,
-    fontWeight: '700',
-    color: colors.slate900,
+  stepsHead: {
+    width: '100%',
+    fontFamily: skyFonts.extraBold,
+    fontSize: 14,
+    color: skyColors.textNavy,
+    paddingTop: 2,
   },
   stepsList: {
+    width: '100%',
     gap: 8,
   },
-  stepItemRow: {
+  stepCard: {
+    backgroundColor: '#FFFFFF',
+    borderWidth: 1,
+    borderColor: 'rgba(4, 30, 58, 0.06)',
+    borderRadius: 16,
+    paddingVertical: 12,
+    paddingHorizontal: 14,
     flexDirection: 'row',
     alignItems: 'flex-start',
-    gap: 10,
-    backgroundColor: 'rgba(255, 255, 255, 0.60)',
-    padding: 10,
-    borderRadius: 14,
+    gap: 12,
   },
-  stepIndexPill: {
-    width: 22,
-    height: 22,
-    borderRadius: 11,
-    backgroundColor: colors.blue50,
+  stepNum: {
+    width: 24,
+    height: 24,
+    borderRadius: 12,
+    backgroundColor: skyColors.surfaceTint,
     alignItems: 'center',
     justifyContent: 'center',
   },
-  stepIndexText: {
-    fontSize: 11,
-    fontWeight: '700',
-    color: colors.blue600,
+  stepNumText: {
+    fontFamily: skyFonts.extraBold,
+    fontSize: 12,
+    color: skyColors.primaryBlue,
   },
   stepText: {
     flex: 1,
-    fontSize: 12,
-    color: colors.slate600,
+    fontFamily: skyFonts.medium,
+    fontSize: 12.5,
+    color: skyColors.textNavy,
     lineHeight: 18,
   },
-  cautionCard: {
+  timerPanel: {
+    backgroundColor: '#FFFFFF',
+    borderTopWidth: 1,
+    borderTopColor: 'rgba(4, 30, 58, 0.06)',
+    borderTopLeftRadius: 32,
+    borderTopRightRadius: 32,
+    paddingTop: 20,
+    paddingHorizontal: 24,
+    alignItems: 'center',
+    ...Platform.select({
+      ios: {
+        shadowColor: '#041E3A',
+        shadowOffset: { width: 0, height: -10 },
+        shadowOpacity: 0.05,
+        shadowRadius: 24,
+      },
+      android: {
+        elevation: 8,
+      },
+      default: {},
+    }),
+  },
+  stepCounter: {
+    fontFamily: skyFonts.bold,
+    fontSize: 13,
+    color: skyColors.textSecondary,
+    marginBottom: 4,
+  },
+  countdown: {
+    fontFamily: skyFonts.extraBold,
+    fontSize: 56,
+    letterSpacing: -1.68,
+    color: skyColors.textNavy,
+    lineHeight: 60,
+    fontVariant: ['tabular-nums'],
+    marginBottom: 18,
+  },
+  scrubTrack: {
+    width: '100%',
+    height: 6,
+    borderRadius: 999,
+    backgroundColor: skyColors.bgApp,
+    marginBottom: 22,
+    justifyContent: 'center',
+  },
+  scrubFill: {
+    height: 6,
+    borderRadius: 999,
+    backgroundColor: skyColors.primaryBlue,
+    position: 'relative',
+  },
+  scrubThumb: {
+    width: 14,
+    height: 14,
+    borderRadius: 7,
+    backgroundColor: '#FFFFFF',
+    borderWidth: 3,
+    borderColor: skyColors.primaryBlue,
+    position: 'absolute',
+    right: -7,
+    top: -4,
+  },
+  controlsRow: {
+    width: '100%',
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 8,
-    padding: 10,
-    backgroundColor: '#FFFBEB',
-    borderRadius: 14,
-    borderWidth: 1,
-    borderColor: '#FDE68A',
+    justifyContent: 'space-between',
+    paddingHorizontal: 10,
   },
-  cautionText: {
-    flex: 1,
-    fontSize: 11,
-    color: colors.amber600,
-    lineHeight: 16,
+  resetBtn: {
+    minWidth: 58,
+    paddingVertical: 10,
   },
-  cautionBold: {
-    fontWeight: '700',
+  resetBtnText: {
+    fontFamily: skyFonts.bold,
+    fontSize: 15,
+    color: skyColors.textSecondary,
   },
-  doneBtn: {
-    height: 48,
-    backgroundColor: colors.blue600,
-    borderRadius: 16,
+  playShadow: {
+    borderRadius: 36,
+    ...Platform.select({
+      ios: {
+        shadowColor: '#158DF2',
+        shadowOffset: { width: 0, height: 12 },
+        shadowOpacity: 0.32,
+        shadowRadius: 24,
+      },
+      android: {
+        elevation: 6,
+      },
+      default: {},
+    }),
+  },
+  playBtn: {
+    width: 72,
+    height: 72,
+    borderRadius: 36,
     alignItems: 'center',
     justifyContent: 'center',
   },
-  doneBtnText: {
-    color: '#FFFFFF',
-    fontSize: 14,
-    fontWeight: '700',
+  skipBtn: {
+    width: 54,
+    height: 54,
+    borderRadius: 27,
+    backgroundColor: skyColors.bgApp,
+    borderWidth: 1,
+    borderColor: 'rgba(4, 30, 58, 0.06)',
+    alignItems: 'center',
+    justifyContent: 'center',
   },
 });

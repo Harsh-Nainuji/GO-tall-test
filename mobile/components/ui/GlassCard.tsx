@@ -13,11 +13,10 @@ export interface GlassCardProps {
 }
 
 /**
- * GoTall Minimal Card Component (Apple-inspired)
- * - Crisp opaque/semi-opaque surface (#FFFFFF / rgba(255, 255, 255, 0.95))
- * - Clean 1px hairline border (#E2E8F0)
- * - Refined diffuse ambient shadow
- * - Purposeful corner radii (18px)
+ * Tallgrame Clinical Card Surface (sky-blue aligned)
+ * - Crisp opaque white surface (#FFFFFF)
+ * - Soft clinical hairline border (#E2EEFC)
+ * - Soft #158DF2 ambient shadow
  */
 export default function GlassCard({
   children,
@@ -60,11 +59,15 @@ export default function GlassCard({
 
 const styles = StyleSheet.create({
   card: {
-    backgroundColor: colors.cardBackground,
+    backgroundColor: '#FFFFFF',
     borderWidth: 1,
-    borderColor: colors.cardBorder,
-    borderRadius: radii.lg,
-    ...shadows.subtle,
+    borderColor: '#E2EEFC',
+    borderRadius: 24,
+    shadowColor: '#158DF2',
+    shadowOffset: { width: 0, height: 8 },
+    shadowOpacity: 0.08,
+    shadowRadius: 18,
+    elevation: 4,
     overflow: 'hidden',
   },
   subtle: {

@@ -214,122 +214,173 @@ export default function QuizScreen() {
           keyboardShouldPersistTaps="handled"
         >
           {/* ========================================================================= */}
-          {/* QUESTION 1: BIOLOGICAL SEX                                                */}
+          {/* QUESTION 1: BIOLOGICAL SEX — exact onboarding.html replica                */}
           {/* ========================================================================= */}
           {currentStep === 1 && (
             <Animated.View entering={FadeInUp.duration(380).easing(Easing.out(Easing.cubic))}>
-              <Text style={styles.questionNumber}>QUESTION 1 OF {totalSteps}</Text>
-              <Text style={styles.questionTitle}>Select Biological Sex</Text>
-              <Text style={styles.questionSubtitle}>
-                Calibrates sexual dimorphism calculation (+13 cm male / −13 cm female per the clinical Tanner-Whitehouse metric).
+              <Text
+                style={{
+                  fontFamily: 'Outfit_800ExtraBold',
+                  fontSize: 26,
+                  color: '#041E3A',
+                  letterSpacing: -0.65,
+                  lineHeight: 30,
+                  marginBottom: 8,
+                }}
+              >
+                Select Biological Sex
+              </Text>
+              <Text
+                style={{
+                  fontFamily: 'Outfit_500Medium',
+                  fontSize: 14,
+                  color: '#5A7189',
+                  lineHeight: 20,
+                  marginBottom: 20,
+                }}
+              >
+                Used to calibrate your Tanner–Whitehouse III stature projection.
               </Text>
 
-              <View style={styles.cardList}>
-                {/* MALE OPTION */}
+              <View style={{ gap: 12 }}>
                 <TouchableOpacity
                   key="opt-male"
-                  style={[
-                    styles.optionCard,
-                    gender === 'male' ? styles.optionCardActiveMale : styles.optionCardInactive,
-                  ]}
                   onPress={() => {
                     setGender('male');
-                    Haptics.selectionAsync().catch(() => { });
+                    Haptics.selectionAsync().catch(() => {});
                   }}
-                  activeOpacity={0.8}
+                  activeOpacity={0.85}
+                  style={{
+                    backgroundColor: '#FFFFFF',
+                    borderRadius: 22,
+                    padding: 16,
+                    borderWidth: 1.5,
+                    borderColor: gender === 'male' ? '#158DF2' : 'rgba(4, 30, 58, 0.06)',
+                    flexDirection: 'row',
+                    alignItems: 'center',
+                    justifyContent: 'space-between',
+                    gap: 14,
+                  }}
                 >
-                  <View style={styles.optionLeft}>
-                    {/* Official Male Icon - Hero 68px Circle Edge-to-Edge */}
-                    <View style={[styles.heroGenderCircle, gender === 'male' && styles.heroGenderCircleMaleActive]}>
-                      <Image
-                        source={require('../../assets/male-icon-test.png')}
-                        style={styles.heroGenderImg}
-                        resizeMode="cover"
-                      />
+                  <View style={{ flexDirection: 'row', alignItems: 'center', gap: 14, flex: 1 }}>
+                    <View
+                      style={{
+                        width: 50,
+                        height: 50,
+                        borderRadius: 16,
+                        backgroundColor: '#EBF4FE',
+                        alignItems: 'center',
+                        justifyContent: 'center',
+                      }}
+                    >
+                      <Text style={{ fontSize: 24, color: '#158DF2', fontFamily: 'Outfit_700Bold' }}>
+                        ♂
+                      </Text>
                     </View>
-
                     <View style={{ flex: 1 }}>
-                      <View style={styles.optionTitleRow}>
-                        <Text style={styles.optionTitle}>Male</Text>
-                        <View style={styles.karyotypeChipBlue}>
-                          <Text style={styles.karyotypeChipBlueText}>46, XY</Text>
-                        </View>
-                      </View>
-                      <Text style={styles.optionDescription}>
-                        +13.0 cm dimorphic stature offset
+                      <Text style={{ fontFamily: 'Outfit_800ExtraBold', fontSize: 16.5, color: '#041E3A' }}>
+                        Male
+                      </Text>
+                      <Text style={{ fontFamily: 'Outfit_500Medium', fontSize: 12.5, color: '#5A7189', marginTop: 2 }}>
+                        Male growth curve • +13 cm parental offset
                       </Text>
                     </View>
                   </View>
-
                   <View
-                    style={[
-                      styles.checkCircle,
-                      gender === 'male' && styles.checkCircleActiveMale,
-                    ]}
+                    style={{
+                      width: 24,
+                      height: 24,
+                      borderRadius: 12,
+                      borderWidth: 2,
+                      borderColor: gender === 'male' ? '#158DF2' : '#CBD9EA',
+                      backgroundColor: gender === 'male' ? '#158DF2' : 'transparent',
+                      alignItems: 'center',
+                      justifyContent: 'center',
+                    }}
                   >
-                    {gender === 'male' && (
-                      <Check size={14} color="#FFFFFF" strokeWidth={3} />
-                    )}
+                    {gender === 'male' ? <Check size={13} color="#FFFFFF" strokeWidth={3} /> : null}
                   </View>
                 </TouchableOpacity>
 
-                {/* FEMALE OPTION */}
                 <TouchableOpacity
                   key="opt-female"
-                  style={[
-                    styles.optionCard,
-                    gender === 'female' ? styles.optionCardActiveFemale : styles.optionCardInactive,
-                  ]}
                   onPress={() => {
                     setGender('female');
-                    Haptics.selectionAsync().catch(() => { });
+                    Haptics.selectionAsync().catch(() => {});
                   }}
-                  activeOpacity={0.8}
+                  activeOpacity={0.85}
+                  style={{
+                    backgroundColor: '#FFFFFF',
+                    borderRadius: 22,
+                    padding: 16,
+                    borderWidth: 1.5,
+                    borderColor: gender === 'female' ? '#158DF2' : 'rgba(4, 30, 58, 0.06)',
+                    flexDirection: 'row',
+                    alignItems: 'center',
+                    justifyContent: 'space-between',
+                    gap: 14,
+                  }}
                 >
-                  <View style={styles.optionLeft}>
-                    {/* Official Female Icon - Hero 68px Circle Edge-to-Edge */}
-                    <View style={[styles.heroGenderCircle, gender === 'female' && styles.heroGenderCircleFemaleActive]}>
-                      <Image
-                        source={require('../../assets/female-icon-test.png')}
-                        style={styles.heroGenderImg}
-                        resizeMode="cover"
-                      />
+                  <View style={{ flexDirection: 'row', alignItems: 'center', gap: 14, flex: 1 }}>
+                    <View
+                      style={{
+                        width: 50,
+                        height: 50,
+                        borderRadius: 16,
+                        backgroundColor: '#EBF4FE',
+                        alignItems: 'center',
+                        justifyContent: 'center',
+                      }}
+                    >
+                      <Text style={{ fontSize: 24, color: '#158DF2', fontFamily: 'Outfit_700Bold' }}>
+                        ♀
+                      </Text>
                     </View>
-
                     <View style={{ flex: 1 }}>
-                      <View style={styles.optionTitleRow}>
-                        <Text style={styles.optionTitle}>Female</Text>
-                        <View style={styles.karyotypeChipLavender}>
-                          <Text style={styles.karyotypeChipLavenderText}>46, XX</Text>
-                        </View>
-                      </View>
-                      <Text style={styles.optionDescription}>
-                        −13.0 cm dimorphic stature offset
+                      <Text style={{ fontFamily: 'Outfit_800ExtraBold', fontSize: 16.5, color: '#041E3A' }}>
+                        Female
+                      </Text>
+                      <Text style={{ fontFamily: 'Outfit_500Medium', fontSize: 12.5, color: '#5A7189', marginTop: 2 }}>
+                        Female growth curve • −13 cm parental offset
                       </Text>
                     </View>
                   </View>
-
                   <View
-                    style={[
-                      styles.checkCircle,
-                      gender === 'female' && styles.checkCircleActiveFemale,
-                    ]}
+                    style={{
+                      width: 24,
+                      height: 24,
+                      borderRadius: 12,
+                      borderWidth: 2,
+                      borderColor: gender === 'female' ? '#158DF2' : '#CBD9EA',
+                      backgroundColor: gender === 'female' ? '#158DF2' : 'transparent',
+                      alignItems: 'center',
+                      justifyContent: 'center',
+                    }}
                   >
-                    {gender === 'female' && (
-                      <Check size={14} color="#FFFFFF" strokeWidth={3} />
-                    )}
+                    {gender === 'female' ? <Check size={13} color="#FFFFFF" strokeWidth={3} /> : null}
                   </View>
                 </TouchableOpacity>
               </View>
 
-              <GlassCard style={styles.clinicalFactBox}>
-                <View style={styles.factRow}>
-                  <Info size={16} color="#0284C7" />
-                  <Text style={styles.factText}>
-                    Genetic sex determines the biological timing of epiphyseal growth plate ossification in distal long bones.
-                  </Text>
-                </View>
-              </GlassCard>
+              <View
+                style={{
+                  marginTop: 16,
+                  backgroundColor: '#FFFFFF',
+                  borderRadius: 18,
+                  paddingVertical: 14,
+                  paddingHorizontal: 16,
+                  borderWidth: 1,
+                  borderColor: 'rgba(4, 30, 58, 0.06)',
+                  flexDirection: 'row',
+                  alignItems: 'flex-start',
+                  gap: 10,
+                }}
+              >
+                <Info size={18} color="#158DF2" />
+                <Text style={{ flex: 1, fontFamily: 'Outfit_500Medium', fontSize: 12.5, color: '#5A7189', lineHeight: 18 }}>
+                  Biological sex helps estimate growth-plate timing and target height range.
+                </Text>
+              </View>
             </Animated.View>
           )}
 

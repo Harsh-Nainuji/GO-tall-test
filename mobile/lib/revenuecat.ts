@@ -450,6 +450,10 @@ export async function getRevenueCatOfferings(): Promise<PurchasesOffering | null
   }
 }
 
+export const isProductionStoreReady = (): boolean => {
+  return isNativeStoreKey(REVENUECAT_API_KEY);
+};
+
 /**
  * Purchases a package through RevenueCat, always bound to the user's stable account ID when available.
  */
@@ -459,9 +463,17 @@ export async function purchaseRevenueCatPackage(
 ): Promise<{ success: boolean; customerInfo?: CustomerInfo | any; error?: any }> {
   const stableUserId = appUserId || currentLoggedInRcUserId;
   const prodId = (pkg as any).product?.identifier || PRODUCT_IDS.MONTHLY;
+  const isProdBuild = typeof __DEV__ !== 'undefined' && !__DEV__;
 
-  // Test mode or web preview: simulate verified sandbox transaction bound to stableUserId
+  // Never simulate purchases in production builds
   if (!isNativeStoreKey(REVENUECAT_API_KEY) || Boolean((pkg as any).isMock) || Platform.OS === 'web') {
+    if (isProdBuild) {
+      return {
+        success: false,
+        error: 'Store billing is unavailable: production native RevenueCat SDK key (appl_/goog_) is required.',
+      };
+    }
+
     const resolvedId = stableUserId || `tallgrame_user_${Date.now().toString().slice(-6)}`;
     syncCustomerWithRevenueCatBackend(resolvedId, prodId).catch(() => {});
 

@@ -1,17 +1,12 @@
-// ✓ Modal rules applied — GlassCard, ScrollView, 85% maxHeight, SlideInDown
 import React, { useState } from 'react';
-import {
-  View,
-  Text,
-  TouchableOpacity,
-  TextInput,
-  StyleSheet,
-} from 'react-native';
-import { Droplet, Plus } from 'lucide-react-native';
-import * as Haptics from 'expo-haptics';
+import { StyleSheet, Text, TouchableOpacity, View } from 'react-native';
 import BottomSheet from '../ui/BottomSheet';
-import { WATER_QUICK_CHIPS_ML } from '../../lib/constants';
-import { colors } from '../../lib/theme';
+import SkyInput from '../ui/SkyInput';
+import PrimaryPillButton from '../ui/PrimaryPillButton';
+import { DropletGlyphIcon } from '../sky/TallgramIcons';
+import { useSafeLayout } from '../../hooks/useSafeLayout';
+import { haptics } from '../../lib/animations';
+import { skyColors, skyFonts } from '../../lib/theme';
 
 interface WaterSizePickerProps {
   visible: boolean;
@@ -19,16 +14,11 @@ interface WaterSizePickerProps {
   onSelectAmount: (amount_ml: number, label?: string) => void;
 }
 
-interface QuickOption {
-  amount: number;
-  label: string;
-  iconText: string;
-}
-
-const QUICK_OPTIONS: QuickOption[] = [
-  { amount: 150, label: 'Small Cup', iconText: '☕' },
-  { amount: 250, label: 'Glass', iconText: '🥛' },
-  { amount: 500, label: 'Bottle', iconText: '🍶' },
+const QUICK_OPTIONS = [
+  { amount: 150, label: 'Small Cup' },
+  { amount: 250, label: 'Glass' },
+  { amount: 500, label: 'Bottle' },
+  { amount: 750, label: 'Sport Flask' },
 ];
 
 export default function WaterSizePicker({
@@ -36,96 +26,64 @@ export default function WaterSizePicker({
   onClose,
   onSelectAmount,
 }: WaterSizePickerProps) {
-  const [selectedPreset, setSelectedPreset] = useState<number>(250);
+  const safeLayout = useSafeLayout();
   const [customMl, setCustomMl] = useState('');
 
-  const handleSelectQuick = (option: QuickOption) => {
-    Haptics.selectionAsync().catch(() => {});
-    setSelectedPreset(option.amount);
+  const handleCustomAdd = () => {
+    const ml = parseInt(customMl, 10);
+    if (!Number.isFinite(ml) || ml < 10 || ml > 5000) {
+      haptics.error();
+      return;
+    }
+    haptics.success();
+    onSelectAmount(ml, 'Custom');
     setCustomMl('');
-  };
-
-  const handleConfirm = () => {
-    const finalAmount = customMl ? Number(customMl) : selectedPreset;
-    if (!finalAmount || finalAmount <= 0) return;
-
-    Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success).catch(() => {});
-    onSelectAmount(finalAmount, customMl ? `${finalAmount}ml` : undefined);
-    setCustomMl('');
-    onClose();
   };
 
   return (
     <BottomSheet
       visible={visible}
-      onClose={onClose}
+      variant="sky"
       title="Add Water"
-      scrollable={true}
-      footer={
-        <TouchableOpacity
-          onPress={handleConfirm}
-          disabled={!customMl && !selectedPreset}
-          style={[
-            styles.confirmBtn,
-            (!customMl && !selectedPreset) && styles.confirmBtnDisabled,
-          ]}
-          activeOpacity={0.8}
-        >
-          <Plus size={18} color="#FFFFFF" />
-          <Text style={styles.confirmBtnText}>
-            Add {customMl ? `${customMl} ml` : `${selectedPreset} ml`}
-          </Text>
-        </TouchableOpacity>
-      }
+      subtitle="Choose a container or enter a custom amount"
+      onClose={onClose}
     >
-      <View style={styles.container}>
-        <Text style={styles.subtitle}>Hydrate your spine discs to support growth.</Text>
-
-        {/* Quick Chips */}
-        <View style={styles.quickGrid}>
-          {QUICK_OPTIONS.map((opt) => {
-            const isSelected = selectedPreset === opt.amount && !customMl;
-            return (
-              <TouchableOpacity
-                key={opt.amount}
-                onPress={() => handleSelectQuick(opt)}
-                style={[
-                  styles.optionCard,
-                  isSelected && styles.optionCardActive,
-                ]}
-                activeOpacity={0.7}
-              >
-                <Text style={styles.optionEmoji}>{opt.iconText}</Text>
-                <Text style={[styles.optionAmount, isSelected && styles.optionTextActive]}>
-                  {opt.amount} ml
-                </Text>
-                <Text style={[styles.optionLabel, isSelected && styles.optionTextActive]}>
-                  {opt.label}
-                </Text>
-              </TouchableOpacity>
-            );
-          })}
+      <View style={[styles.wrap, { paddingBottom: safeLayout.sheetBottomPadding }]}>
+        <View style={styles.grid}>
+          {QUICK_OPTIONS.map((opt) => (
+            <TouchableOpacity
+              key={opt.amount}
+              activeOpacity={0.82}
+              onPress={() => {
+                haptics.success();
+                onSelectAmount(opt.amount, opt.label);
+              }}
+              style={styles.optCard}
+              accessibilityRole="button"
+              accessibilityLabel={`Add ${opt.amount} ml ${opt.label}`}
+            >
+              <View style={styles.dropWell}>
+                <DropletGlyphIcon size={20} color={skyColors.primaryBlue} />
+              </View>
+              <Text style={styles.optAmount}>{opt.amount} ml</Text>
+              <Text style={styles.optLabel}>{opt.label}</Text>
+            </TouchableOpacity>
+          ))}
         </View>
 
-        {/* Custom Input */}
-        <View style={styles.customSection}>
-          <Text style={styles.customLabel}>Or enter custom amount</Text>
-          <View style={styles.inputWrap}>
-            <Droplet size={18} color={colors.blue600} />
-            <TextInput
-              value={customMl}
-              onChangeText={(val) => {
-                setCustomMl(val);
-                if (val) setSelectedPreset(0);
-              }}
-              placeholder="e.g. 350"
-              placeholderTextColor={colors.slate400}
-              keyboardType="numeric"
-              style={styles.input}
-              autoFocus={false}
-            />
-            <Text style={styles.unitText}>ml</Text>
-          </View>
+        <View style={styles.customRow}>
+          <SkyInput
+            label="Custom amount (ml)"
+            placeholder="e.g. 350"
+            value={customMl}
+            onChangeText={setCustomMl}
+            keyboardType="numeric"
+          />
+          <PrimaryPillButton
+            title="Add Custom Water"
+            onPress={handleCustomAdd}
+            disabled={!customMl.trim()}
+          />
         </View>
       </View>
     </BottomSheet>
@@ -133,97 +91,41 @@ export default function WaterSizePicker({
 }
 
 const styles = StyleSheet.create({
-  container: {
-    paddingHorizontal: 20,
-    paddingBottom: 16,
-    gap: 16,
-  },
-  subtitle: {
-    fontSize: 13,
-    color: colors.slate600,
-  },
-  quickGrid: {
+  wrap: { gap: 18 },
+  grid: {
     flexDirection: 'row',
+    flexWrap: 'wrap',
     gap: 10,
   },
-  optionCard: {
-    flex: 1,
-    backgroundColor: '#F8FAFC',
-    borderWidth: 1,
-    borderColor: '#E2E8F0',
-    borderRadius: 18,
-    paddingVertical: 14,
+  optCard: {
+    width: '48%',
+    backgroundColor: skyColors.bgApp,
+    borderRadius: 20,
+    paddingVertical: 16,
+    paddingHorizontal: 12,
     alignItems: 'center',
-    gap: 4,
-  },
-  optionCardActive: {
-    backgroundColor: '#EFF6FF',
-    borderColor: colors.blue600,
-  },
-  optionEmoji: {
-    fontSize: 22,
-    marginBottom: 2,
-  },
-  optionAmount: {
-    fontSize: 15,
-    fontWeight: '700',
-    color: colors.slate900,
-  },
-  optionLabel: {
-    fontSize: 11,
-    color: colors.slate600,
-  },
-  optionTextActive: {
-    color: colors.blue600,
-  },
-  customSection: {
     gap: 6,
-  },
-  customLabel: {
-    fontSize: 12,
-    fontWeight: '600',
-    color: colors.slate600,
-  },
-  inputWrap: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    backgroundColor: '#FFFFFF',
     borderWidth: 1,
-    borderColor: '#E2E8F0',
-    borderRadius: 14,
-    paddingHorizontal: 14,
-    paddingVertical: 10,
-    gap: 8,
+    borderColor: 'rgba(4, 30, 58, 0.06)',
   },
-  input: {
-    flex: 1,
-    fontSize: 15,
-    fontWeight: '600',
-    color: colors.slate900,
-    padding: 0,
-  },
-  unitText: {
-    fontSize: 13,
-    fontWeight: '600',
-    color: colors.slate400,
-  },
-  confirmBtn: {
-    flexDirection: 'row',
+  dropWell: {
+    width: 40,
+    height: 40,
+    borderRadius: 20,
+    backgroundColor: '#FFFFFF',
     alignItems: 'center',
     justifyContent: 'center',
-    gap: 6,
-    backgroundColor: colors.blue600,
-    borderRadius: 16,
-    paddingVertical: 14,
-    marginHorizontal: 20,
-    marginBottom: 8,
   },
-  confirmBtnDisabled: {
-    backgroundColor: colors.slate400,
+  optAmount: {
+    fontFamily: skyFonts.extraBold,
+    fontSize: 17,
+    color: skyColors.textNavy,
+    fontVariant: ['tabular-nums'],
   },
-  confirmBtnText: {
-    fontSize: 14,
-    fontWeight: '700',
-    color: '#FFFFFF',
+  optLabel: {
+    fontFamily: skyFonts.medium,
+    fontSize: 12.5,
+    color: skyColors.textSecondary,
   },
+  customRow: { gap: 12 },
 });

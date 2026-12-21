@@ -3,7 +3,7 @@
 import React, { useState, useEffect } from 'react'
 import { motion, AnimatePresence } from 'framer-motion'
 import { Lock, ShieldCheck, KeyRound, AlertTriangle, ArrowRight, Eye, EyeOff } from 'lucide-react'
-import { ADMIN_PASSWORD_DISABLED_FOR_TESTING } from '@/lib/admin-auth'
+import { ADMIN_PASSWORD_DISABLED_FOR_TESTING } from '@/lib/admin-auth-client'
 
 // TODO before launch: move passcode to server auth + Supabase RLS.
 
@@ -11,8 +11,6 @@ interface AdminAuthGateProps {
   children: React.ReactNode
 }
 
-const AUTH_STORAGE_KEY = 'gotall_admin_session_auth'
-const ADMIN_TOKEN_KEY = 'gotall_admin_token'
 const FAILED_ATTEMPTS_KEY = 'gotall_admin_fail_attempts'
 const LOCKOUT_TIMESTAMP_KEY = 'gotall_admin_lockout_until'
 const MAX_ATTEMPTS = 5
@@ -26,33 +24,43 @@ export function AdminAuthGate({ children }: AdminAuthGateProps) {
   const [isLockedOut, setIsLockedOut] = useState(false)
   const [remainingLockSeconds, setRemainingLockSeconds] = useState(0)
 
-  // Expected Admin Key from Environment or Default Secure Key
-  const validKey = process.env.NEXT_PUBLIC_ADMIN_PIN || 'GoTall@Admin2026'
-
   useEffect(() => {
-    if (ADMIN_PASSWORD_DISABLED_FOR_TESTING) {
+    let active = true
+
+    const checkSession = async () => {
+      if (ADMIN_PASSWORD_DISABLED_FOR_TESTING) {
+        try {
+          await fetch('/api/admin/auth', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            credentials: 'include',
+            body: JSON.stringify({ autoUnlock: true }),
+          })
+        } catch {}
+        if (active) setIsAuthenticated(true)
+        return
+      }
+
+      // 1. Check lockout status
+      const lockoutUntil = Number(localStorage.getItem(LOCKOUT_TIMESTAMP_KEY) || 0)
+      const now = Date.now()
+      if (lockoutUntil > now) {
+        setIsLockedOut(true)
+        setRemainingLockSeconds(Math.ceil((lockoutUntil - now) / 1000))
+      }
+
+      // 2. Check server-validated HttpOnly session cookie
       try {
-        sessionStorage.setItem(AUTH_STORAGE_KEY, 'authenticated_admin_active')
-        sessionStorage.setItem(ADMIN_TOKEN_KEY, validKey)
-      } catch {}
-      setIsAuthenticated(true)
-      return
+        const res = await fetch('/api/admin/auth', { credentials: 'include' })
+        if (active) setIsAuthenticated(res.ok)
+      } catch {
+        if (active) setIsAuthenticated(false)
+      }
     }
 
-    // 1. Check lockout status
-    const lockoutUntil = Number(localStorage.getItem(LOCKOUT_TIMESTAMP_KEY) || 0)
-    const now = Date.now()
-    if (lockoutUntil > now) {
-      setIsLockedOut(true)
-      setRemainingLockSeconds(Math.ceil((lockoutUntil - now) / 1000))
-    }
-
-    // 2. Check existing session
-    const sessionToken = sessionStorage.getItem(AUTH_STORAGE_KEY)
-    if (sessionToken === 'authenticated_admin_active') {
-      setIsAuthenticated(true)
-    } else {
-      setIsAuthenticated(false)
+    checkSession()
+    return () => {
+      active = false
     }
   }, [])
 
@@ -79,7 +87,7 @@ export function AdminAuthGate({ children }: AdminAuthGateProps) {
     return () => clearInterval(interval)
   }, [isLockedOut])
 
-  const handleLogin = (e?: React.FormEvent) => {
+  const handleLogin = async (e?: React.FormEvent) => {
     if (e) e.preventDefault()
     if (isLockedOut) return
 
@@ -89,31 +97,41 @@ export function AdminAuthGate({ children }: AdminAuthGateProps) {
       return
     }
 
-    if (trimmed === validKey) {
-      // Success: clear fails, set session token and admin API token
-      sessionStorage.setItem(AUTH_STORAGE_KEY, 'authenticated_admin_active')
-      sessionStorage.setItem(ADMIN_TOKEN_KEY, trimmed)
-      localStorage.removeItem(FAILED_ATTEMPTS_KEY)
-      localStorage.removeItem(LOCKOUT_TIMESTAMP_KEY)
-      setIsAuthenticated(true)
-      setErrorMsg('')
-    } else {
-      // Failure: increment failed count
-      const currentFails = Number(localStorage.getItem(FAILED_ATTEMPTS_KEY) || 0) + 1
-      localStorage.setItem(FAILED_ATTEMPTS_KEY, String(currentFails))
+    try {
+      const res = await fetch('/api/admin/auth', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        credentials: 'include',
+        body: JSON.stringify({ passcode: trimmed }),
+      })
 
-      if (currentFails >= MAX_ATTEMPTS) {
-        const lockoutTime = Date.now() + LOCKOUT_DURATION_MS
-        localStorage.setItem(LOCKOUT_TIMESTAMP_KEY, String(lockoutTime))
-        setIsLockedOut(true)
-        setRemainingLockSeconds(LOCKOUT_DURATION_MS / 1000)
-        setErrorMsg(`Too many incorrect attempts. Locked out for 10 minutes.`)
-      } else {
-        const attemptsLeft = MAX_ATTEMPTS - currentFails
-        setErrorMsg(`Invalid passcode. ${attemptsLeft} attempt${attemptsLeft === 1 ? '' : 's'} remaining before lockout.`)
+      if (res.ok) {
+        localStorage.removeItem(FAILED_ATTEMPTS_KEY)
+        localStorage.removeItem(LOCKOUT_TIMESTAMP_KEY)
+        setIsAuthenticated(true)
+        setErrorMsg('')
+        return
       }
-      setPasscode('')
+    } catch {
+      setErrorMsg('Unable to reach authentication server. Please try again.')
+      return
     }
+
+    // Failure: increment failed count
+    const currentFails = Number(localStorage.getItem(FAILED_ATTEMPTS_KEY) || 0) + 1
+    localStorage.setItem(FAILED_ATTEMPTS_KEY, String(currentFails))
+
+    if (currentFails >= MAX_ATTEMPTS) {
+      const lockoutTime = Date.now() + LOCKOUT_DURATION_MS
+      localStorage.setItem(LOCKOUT_TIMESTAMP_KEY, String(lockoutTime))
+      setIsLockedOut(true)
+      setRemainingLockSeconds(LOCKOUT_DURATION_MS / 1000)
+      setErrorMsg(`Too many incorrect attempts. Locked out for 10 minutes.`)
+    } else {
+      const attemptsLeft = MAX_ATTEMPTS - currentFails
+      setErrorMsg(`Invalid passcode. ${attemptsLeft} attempt${attemptsLeft === 1 ? '' : 's'} remaining before lockout.`)
+    }
+    setPasscode('')
   }
 
   // Temporary password bypass while testing
@@ -235,10 +253,11 @@ export function AdminAuthGate({ children }: AdminAuthGateProps) {
 /**
  * Helper to log out of the admin session
  */
-export function logoutAdminSession() {
+export async function logoutAdminSession() {
   if (typeof window !== 'undefined') {
-    sessionStorage.removeItem(AUTH_STORAGE_KEY)
-    sessionStorage.removeItem(ADMIN_TOKEN_KEY)
+    try {
+      await fetch('/api/admin/auth', { method: 'DELETE', credentials: 'include' })
+    } catch {}
     window.location.reload()
   }
 }

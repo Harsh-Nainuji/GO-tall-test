@@ -37,7 +37,7 @@ export function AiPromptsCMS({ chips, onUpdateChips }: AiPromptsCMSProps) {
 
   // System Guardrails
   const [systemPrompt, setSystemPrompt] = useState(
-    `You are the GoTall Clinical Growth Advisor. You provide honest, peer-reviewed pediatric growth and spinal biomechanics guidance.
+    `You are the Tallgrame Clinical Growth Advisor. You provide honest, peer-reviewed pediatric growth and spinal biomechanics guidance.
 Guardrails:
 1. Never promise impossible height gains beyond epiphyseal biology.
 2. Ground all genetic baseline projections in the Tanner-Whitehouse III equation.

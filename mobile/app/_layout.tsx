@@ -2,8 +2,19 @@ import '../global.css';
 import React, { useEffect } from 'react';
 import { Stack } from 'expo-router';
 import { StatusBar } from 'expo-status-bar';
+import * as SplashScreen from 'expo-splash-screen';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
+import {
+  useFonts,
+  Outfit_400Regular,
+  Outfit_500Medium,
+  Outfit_600SemiBold,
+  Outfit_700Bold,
+  Outfit_800ExtraBold,
+} from '@expo-google-fonts/outfit';
 import { useAppStore } from '../lib/store';
+
+SplashScreen.preventAutoHideAsync().catch(() => {});
 import {
   setupRevenueCatCustomerInfoListener,
   isNativeStoreKey,
@@ -13,6 +24,19 @@ import {
 
 export default function RootLayout() {
   const fetchLiveContent = useAppStore((state) => state.fetchLiveContent);
+  const [fontsLoaded, fontError] = useFonts({
+    Outfit_400Regular,
+    Outfit_500Medium,
+    Outfit_600SemiBold,
+    Outfit_700Bold,
+    Outfit_800ExtraBold,
+  });
+
+  useEffect(() => {
+    if (fontsLoaded || fontError) {
+      SplashScreen.hideAsync().catch(() => {});
+    }
+  }, [fontsLoaded, fontError]);
 
   useEffect(() => {
     // Fetch live content from connected Supabase backend on app mount
@@ -65,6 +89,10 @@ export default function RootLayout() {
       }
     };
   }, [fetchLiveContent]);
+
+  if (!fontsLoaded && !fontError) {
+    return null;
+  }
 
   return (
     <SafeAreaProvider>

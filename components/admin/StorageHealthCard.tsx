@@ -79,16 +79,8 @@ export function StorageHealthCard() {
     setError(null)
 
     try {
-      // Read admin token from sessionStorage (never hardcoded in client source)
-      const token =
-        typeof window !== 'undefined'
-          ? sessionStorage.getItem('gotall_admin_token') || ''
-          : ''
-
       const res = await fetch('/api/admin/storage-usage', {
-        headers: {
-          'x-admin-token': token,
-        },
+        credentials: 'include',
       })
 
       if (!res.ok) {

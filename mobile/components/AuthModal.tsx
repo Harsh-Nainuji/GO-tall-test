@@ -53,7 +53,7 @@ export default function AuthModal({
   const router = useRouter();
   const setUser = useAppStore((state) => state.setUser);
 
-  const { signInWithEmail, signUpWithEmail, isLoading, error, clearError } = useAuthStore();
+  const { signInWithEmail, signUpWithEmail, signInWithOAuth, isLoading, error, clearError } = useAuthStore();
 
   const [mode, setMode] = useState<'signin' | 'signup'>(defaultMode);
   const [name, setName] = useState('');
@@ -191,6 +191,7 @@ export default function AuthModal({
       onClose={onClose}
       title={mode === 'signup' ? 'Create Account' : 'Welcome Back'}
       scrollable={true}
+      variant="sky"
     >
       <View style={styles.container}>
         <Text style={styles.subtitle}>
@@ -339,10 +340,45 @@ export default function AuthModal({
           </TouchableOpacity>
         )}
 
+        <View style={styles.oauthRow}>
+          <TouchableOpacity
+            onPress={async () => {
+              const res = await signInWithOAuth('google');
+              if (res.success && onSuccess) {
+                onClose();
+                onSuccess();
+              } else if (!res.success && res.error && res.error !== 'Sign-in was cancelled.') {
+                setLocalError(res.error);
+              }
+            }}
+            disabled={isLoading || isInitializingSession}
+            style={styles.oauthBtn}
+            activeOpacity={0.82}
+          >
+            <Text style={styles.oauthBtnText}>G  Google</Text>
+          </TouchableOpacity>
+          <TouchableOpacity
+            onPress={async () => {
+              const res = await signInWithOAuth('apple');
+              if (res.success && onSuccess) {
+                onClose();
+                onSuccess();
+              } else if (!res.success && res.error && res.error !== 'Sign-in was cancelled.') {
+                setLocalError(res.error);
+              }
+            }}
+            disabled={isLoading || isInitializingSession}
+            style={[styles.oauthBtn, styles.oauthBtnApple]}
+            activeOpacity={0.82}
+          >
+            <Text style={[styles.oauthBtnText, { color: '#FFFFFF' }]}>  Apple</Text>
+          </TouchableOpacity>
+        </View>
+
         <View style={styles.disclaimer}>
-          <ShieldCheck size={12} color={colors.slate400} />
+          <ShieldCheck size={12} color="#8A9EB3" />
           <Text style={styles.disclaimerText}>
-            Your GoTall data is stored securely in Supabase Cloud.
+            Your Tallgrame data is stored securely in Supabase Cloud.
           </Text>
         </View>
       </View>
@@ -362,14 +398,14 @@ const styles = StyleSheet.create({
   },
   tabSwitcher: {
     flexDirection: 'row',
-    backgroundColor: '#F1F5F9',
-    borderRadius: 14,
-    padding: 3,
+    backgroundColor: '#EBF4FE',
+    borderRadius: 999,
+    padding: 4,
   },
   tabBtn: {
     flex: 1,
-    paddingVertical: 8,
-    borderRadius: 11,
+    paddingVertical: 9,
+    borderRadius: 999,
     alignItems: 'center',
   },
   tabBtnActive: {
@@ -436,12 +472,35 @@ const styles = StyleSheet.create({
     padding: 0,
   },
   submitButton: {
-    backgroundColor: colors.blue600,
-    borderRadius: 16,
-    paddingVertical: 13,
+    backgroundColor: '#158DF2',
+    borderRadius: 999,
+    paddingVertical: 14,
     alignItems: 'center',
     justifyContent: 'center',
     marginTop: 4,
+  },
+  oauthRow: {
+    flexDirection: 'row',
+    gap: 10,
+  },
+  oauthBtn: {
+    flex: 1,
+    height: 44,
+    borderRadius: 999,
+    backgroundColor: '#FFFFFF',
+    borderWidth: 1.5,
+    borderColor: '#DCE7F5',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  oauthBtnApple: {
+    backgroundColor: '#041E3A',
+    borderColor: '#041E3A',
+  },
+  oauthBtnText: {
+    fontSize: 13,
+    fontWeight: '700',
+    color: '#041E3A',
   },
   submitButtonDisabled: {
     backgroundColor: colors.slate400,

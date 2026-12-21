@@ -163,11 +163,10 @@ export function BadgesCMS({ badges, onUpdateBadges }: BadgesCMSProps) {
     setSelectedBadgeIds(new Set())
     showToast(`Deleted ${idsToDelete.length} badges successfully!`)
 
-    const token = typeof window !== 'undefined' ? sessionStorage.getItem('gotall_admin_token') || 'GoTall@Admin2026' : ''
     for (const id of idsToDelete) {
       fetch(`/api/admin/sync?entity=badges&id=${encodeURIComponent(id)}`, {
         method: 'DELETE',
-        headers: { 'x-admin-token': token },
+        credentials: 'include',
       }).catch(() => {})
     }
   }
@@ -274,10 +273,9 @@ export function BadgesCMS({ badges, onUpdateBadges }: BadgesCMSProps) {
   const handleDelete = (id: string, title: string) => {
     if (!confirm(`Delete "${title}"?`)) return
     onUpdateBadges(badges.filter((b) => b.id !== id))
-    const token = typeof window !== 'undefined' ? sessionStorage.getItem('gotall_admin_token') || 'GoTall@Admin2026' : ''
     fetch(`/api/admin/sync?entity=badges&id=${encodeURIComponent(id)}`, {
       method: 'DELETE',
-      headers: { 'x-admin-token': token },
+      credentials: 'include',
     }).catch(() => {})
     showToast(`Deleted "${title}"`)
   }

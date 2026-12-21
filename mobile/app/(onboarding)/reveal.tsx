@@ -282,7 +282,7 @@ export default function RevealScreen() {
                 activeOpacity={0.7}
               >
                 <Text style={{ fontSize: 13, color: '#64748B', fontWeight: '500' }}>
-                  Already have a GoTall account? <Text style={{ color: '#0284C7', fontWeight: '700' }}>Sign In</Text>
+                  Already have a Tallgrame account? <Text style={{ color: '#158DF2', fontWeight: '700' }}>Sign In</Text>
                 </Text>
               </TouchableOpacity>
             )}
@@ -295,7 +295,7 @@ export default function RevealScreen() {
               style={styles.ctaButton}
             >
               <LinearGradient
-                colors={['#2563EB', '#1D4ED8']}
+                colors={['#158DF2', '#3AA4FA']}
                 start={{ x: 0, y: 0 }}
                 end={{ x: 1, y: 0 }}
                 style={StyleSheet.absoluteFill}

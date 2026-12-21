@@ -8,6 +8,7 @@ import { OverviewDashboard } from '@/components/admin/OverviewDashboard'
 import { BadgesCMS } from '@/components/admin/BadgesCMS'
 import { StretchesCMS } from '@/components/admin/StretchesCMS'
 import { NutritionCMS } from '@/components/admin/NutritionCMS'
+import { AiPromptsCMS } from '@/components/admin/AiPromptsCMS'
 import { PlansCMS } from '@/components/admin/PlansCMS'
 import { RevenueCMS } from '@/components/admin/RevenueCMS'
 import { UsersCRM } from '@/components/admin/UsersCRM'
@@ -40,6 +41,7 @@ export default function AdminPortalPage() {
     payments,
     setPayments,
     aiChips,
+    setAiChips,
     resetToSeeds,
     clearDummyData,
   } = useAdminData()
@@ -70,6 +72,12 @@ export default function AdminPortalPage() {
           title: 'Achievements & Milestones',
           subtitle: 'Habit streaks, gamification levels, and milestone XP rewards',
           quickActionLabel: 'Add Badge',
+        }
+      case 'ai_prompts':
+        return {
+          title: 'AI Coach Prompt Chips',
+          subtitle: 'Live starter prompt chips synced directly to the Tallgrame mobile AI Coach',
+          quickActionLabel: undefined,
         }
       case 'plans':
         return {
@@ -107,14 +115,8 @@ export default function AdminPortalPage() {
   }
 
   const handleRefreshSync = () => {
-    const token =
-      typeof window !== 'undefined'
-        ? sessionStorage.getItem('gotall_admin_token') ||
-          process.env.NEXT_PUBLIC_ADMIN_PIN ||
-          'GoTall@Admin2026'
-        : ''
     fetch('/api/admin/sync', {
-      headers: { 'x-admin-token': token },
+      credentials: 'include',
       cache: 'no-store',
     })
       .then((res) => (res.ok ? res.json() : null))
@@ -124,6 +126,7 @@ export default function AdminPortalPage() {
         if (data.plans) setPlans(data.plans)
         if (data.payments) setPayments(data.payments)
         if (data.users) setUsers(data.users)
+        if (data.aiChips) setAiChips(data.aiChips)
       })
       .catch(() => {})
   }
@@ -149,6 +152,7 @@ export default function AdminPortalPage() {
           badgesCount={badges.length}
           stretchesCount={stretches.length}
           foodsCount={foods.length}
+          pendingFoodsCount={foods.filter((f) => f.isVerified === false).length}
           usersCount={users.length}
           aiChipsCount={aiChips.length}
           plansCount={plans.length}
@@ -216,6 +220,10 @@ export default function AdminPortalPage() {
 
                   {currentTab === 'nutrition' && (
                     <NutritionCMS foods={foods} onUpdateFoods={setFoods} />
+                  )}
+
+                  {currentTab === 'ai_prompts' && (
+                    <AiPromptsCMS chips={aiChips} onUpdateChips={setAiChips} />
                   )}
 
                   {currentTab === 'plans' && (

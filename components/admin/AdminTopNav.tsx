@@ -4,7 +4,7 @@ import React from 'react'
 import { motion } from 'framer-motion'
 import { Search, Plus, CheckCircle2, Sparkles, LogOut } from 'lucide-react'
 import { logoutAdminSession } from './AdminAuthGate'
-import { ADMIN_PASSWORD_DISABLED_FOR_TESTING } from '@/lib/admin-auth'
+import { ADMIN_PASSWORD_DISABLED_FOR_TESTING } from '@/lib/admin-auth-client'
 
 interface AdminTopNavProps {
   title: string

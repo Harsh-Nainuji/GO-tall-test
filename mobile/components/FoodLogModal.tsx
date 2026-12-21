@@ -6,17 +6,16 @@ import {
   TouchableOpacity,
   TextInput,
   ScrollView,
-  KeyboardAvoidingView,
-  Platform,
   StyleSheet,
   ActivityIndicator,
 } from 'react-native';
-import { Search, Plus, Utensils, Check, Flame, X, Sparkles, AlertCircle } from 'lucide-react-native';
+import { Search, Plus, Check, X, Sparkles, AlertCircle, Globe, ShieldCheck } from 'lucide-react-native';
 import * as Haptics from 'expo-haptics';
 import BottomSheet from './ui/BottomSheet';
 import SkeletonShimmer from './ui/SkeletonShimmer';
 import { useAppStore, LoggedMeal } from '../lib/store';
 import { formatMacro } from '../lib/growth-calc';
+import { estimateMealMacros } from '../lib/gemini';
 import { supabase, isSupabaseConfigured } from '../lib/supabase';
 import { colors } from '../lib/theme';
 import { getLocalTodayDateStr } from '../lib/dates';
@@ -25,12 +24,16 @@ interface FoodLogModalProps {
   visible: boolean;
   onClose: () => void;
   initialFood?: FoodItem | null;
+  editingMeal?: LoggedMeal | null;
+  targetDate?: string;
 }
 
 export interface FoodItem {
   id: string;
   name: string;
   serving_size?: string;
+  baseQuantity?: number;
+  unitLabel?: string;
   category?: string;
   calories: number;
   protein: number;
@@ -40,6 +43,28 @@ export interface FoodItem {
   zinc?: number;
   vitaminD3?: number;
   clinicalRationale?: string;
+  source?: 'admin' | 'user' | 'ai_estimate';
+  isVerified?: boolean;
+}
+
+const COMMON_UNITS = ['serving', 'g', 'ml', 'piece', 'roll', 'bowl', 'cup'];
+
+export function parseServingBasis(
+  servingStr?: string,
+  explicitBaseQty?: number,
+  explicitUnit?: string
+): { baseQty: number; unitLabel: string } {
+  if (explicitBaseQty && explicitBaseQty > 0 && explicitUnit) {
+    return { baseQty: explicitBaseQty, unitLabel: explicitUnit };
+  }
+  const raw = String(servingStr || '1 serving').trim();
+  const match = raw.match(/^(\d+(?:\.\d+)?)\s*([a-zA-Z]+(?:\s+[a-zA-Z]+)?)/);
+  if (match) {
+    const qty = Math.max(0.1, Number(match[1]) || 1);
+    const unit = match[2].trim();
+    return { baseQty: qty, unitLabel: unit };
+  }
+  return { baseQty: 1, unitLabel: raw || 'serving' };
 }
 
 export const DEFAULT_PRESETS: FoodItem[] = [
@@ -55,10 +80,19 @@ export const DEFAULT_PRESETS: FoodItem[] = [
 const MEAL_CATEGORIES: LoggedMeal['category'][] = ['Breakfast', 'Lunch', 'Dinner', 'Snack'];
 const FOOD_CATEGORY_FILTERS = ['All', 'High Protein', 'Bone Mineralization', 'Bedtime Anabolic', 'Growth Micronutrients'];
 
-export default function FoodLogModal({ visible, onClose, initialFood }: FoodLogModalProps) {
+export default function FoodLogModal({
+  visible,
+  onClose,
+  initialFood,
+  editingMeal,
+  targetDate,
+}: FoodLogModalProps) {
   const addMeal = useAppStore((state) => state.addMeal);
+  const updateMeal = useAppStore((state) => state.updateMeal);
+  const addSharedFood = useAppStore((state) => state.addSharedFood);
   const liveStoreMeals = useAppStore((state) => state.livePresetMeals);
   const fetchLiveContent = useAppStore((state) => state.fetchLiveContent);
+  const user = useAppStore((state) => state.user);
 
   const [searchQuery, setSearchQuery] = useState('');
   const [selectedCategoryFilter, setSelectedCategoryFilter] = useState('All');
@@ -67,31 +101,81 @@ export default function FoodLogModal({ visible, onClose, initialFood }: FoodLogM
 
   // Form values
   const [mealName, setMealName] = useState('');
-  const [servingSize, setServingSize] = useState('1 serving');
+  const [quantityInput, setQuantityInput] = useState('1');
+  const [unitLabel, setUnitLabel] = useState('serving');
+  const [baseNutrition, setBaseNutrition] = useState<{
+    baseQty: number;
+    calories: number;
+    protein: number;
+    carbs: number;
+    fat: number;
+  } | null>(null);
   const [calories, setCalories] = useState('');
   const [protein, setProtein] = useState('');
   const [carbs, setCarbs] = useState('');
   const [fat, setFat] = useState('');
   const [category, setCategory] = useState<LoggedMeal['category']>('Breakfast');
+  const [foodCategory, setFoodCategory] = useState('High Protein');
+
+  // Missing-food / shared catalog & AI estimate state
+  const [saveToSharedCatalog, setSaveToSharedCatalog] = useState(false);
+  const [isAiEstimate, setIsAiEstimate] = useState(false);
+  const [isEstimatingAi, setIsEstimatingAi] = useState(false);
+  const [isSaving, setIsSaving] = useState(false);
+  const [formError, setFormError] = useState<string | null>(null);
 
   // Race-condition guard for async network requests
   const activeQueryId = useRef(0);
   const debounceTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
 
-  // 1. Silent sync on modal open
+  const resetForm = () => {
+    setMealName('');
+    setQuantityInput('1');
+    setUnitLabel('serving');
+    setBaseNutrition(null);
+    setCalories('');
+    setProtein('');
+    setCarbs('');
+    setFat('');
+    setSaveToSharedCatalog(false);
+    setIsAiEstimate(false);
+    setFormError(null);
+  };
+
+  // 1. Silent sync / prefill on modal open
   useEffect(() => {
     if (visible) {
-      // Trigger background sync to ensure latest admin-added foods are fresh
       fetchLiveContent().catch(() => {});
-      if (initialFood) {
+      setFormError(null);
+      if (editingMeal) {
+        setMealName(editingMeal.name);
+        const qty = editingMeal.quantity || 1;
+        setQuantityInput(String(qty));
+        setUnitLabel(editingMeal.unitLabel || 'serving');
+        setBaseNutrition({
+          baseQty: qty,
+          calories: Number(editingMeal.calories) || 0,
+          protein: Number(editingMeal.protein) || 0,
+          carbs: Number(editingMeal.carbs) || 0,
+          fat: Number(editingMeal.fat) || 0,
+        });
+        setCalories(String(editingMeal.calories));
+        setProtein(String(editingMeal.protein));
+        setCarbs(String(editingMeal.carbs));
+        setFat(String(editingMeal.fat));
+        setCategory(editingMeal.category || 'Lunch');
+        setSaveToSharedCatalog(false);
+        setIsAiEstimate(false);
+      } else if (initialFood) {
         handleSelectFood(initialFood);
       }
     } else {
       setSearchQuery('');
       setSelectedCategoryFilter('All');
       setQuickAddedId(null);
+      resetForm();
     }
-  }, [visible, initialFood]);
+  }, [visible, initialFood, editingMeal]);
 
   // 2. Build unified in-memory candidate catalog (deduplicated)
   const masterCatalog: FoodItem[] = useMemo(() => {
@@ -108,6 +192,8 @@ export default function FoodLogModal({ visible, onClose, initialFood }: FoodLogM
             id: String(m.id),
             name: String(m.name).trim(),
             serving_size: m.serving_size || m.servingSize || '100g',
+            baseQuantity: Number(m.baseQuantity ?? m.base_quantity) || undefined,
+            unitLabel: m.unitLabel || m.unit_label || undefined,
             category: m.category || 'High Protein',
             calories: Number(m.calories) || 0,
             protein: Number(m.protein) || 0,
@@ -117,6 +203,8 @@ export default function FoodLogModal({ visible, onClose, initialFood }: FoodLogM
             zinc: Number(m.zinc ?? 0),
             vitaminD3: Number(m.vitaminD3 ?? m.vitamin_d3 ?? 0),
             clinicalRationale: m.clinicalRationale || m.clinical_rationale || '',
+            source: m.source || 'admin',
+            isVerified: m.isVerified !== false && m.is_verified !== false,
           });
         }
       });
@@ -229,6 +317,8 @@ export default function FoodLogModal({ visible, onClose, initialFood }: FoodLogM
               id: String(m.id),
               name: String(m.name).trim(),
               serving_size: m.serving_size || '100g',
+              baseQuantity: Number(m.base_quantity) || undefined,
+              unitLabel: m.unit_label || undefined,
               category: m.category || 'High Protein',
               calories: Number(m.calories) || 0,
               protein: Number(m.protein) || 0,
@@ -238,6 +328,8 @@ export default function FoodLogModal({ visible, onClose, initialFood }: FoodLogM
               zinc: Number(m.zinc ?? 0),
               vitaminD3: Number(m.vitamin_d3 ?? 0),
               clinicalRationale: m.clinical_rationale || '',
+              source: m.source || 'admin',
+              isVerified: m.is_verified !== false,
             }));
 
             // Merge unique matches with in-memory matches
@@ -268,21 +360,47 @@ export default function FoodLogModal({ visible, onClose, initialFood }: FoodLogM
     };
   }, [searchQuery, selectedCategoryFilter, masterCatalog]);
 
-  // Autofill form when an item is tapped for customization
+  // Autofill form when an item is tapped for quantity & unit customization
   const handleSelectFood = (item: FoodItem) => {
     Haptics.selectionAsync().catch(() => {});
+    const basis = parseServingBasis(item.serving_size, item.baseQuantity, item.unitLabel);
     setMealName(item.name);
-    setServingSize(item.serving_size || '1 serving');
-    setCalories(String(item.calories));
-    setProtein(String(item.protein));
-    setCarbs(String(item.carbs));
-    setFat(String(item.fat));
+    setQuantityInput(String(basis.baseQty));
+    setUnitLabel(basis.unitLabel);
+    setFoodCategory(item.category || 'High Protein');
+    setBaseNutrition({
+      baseQty: basis.baseQty,
+      calories: Number(item.calories) || 0,
+      protein: Number(item.protein) || 0,
+      carbs: Number(item.carbs) || 0,
+      fat: Number(item.fat) || 0,
+    });
+    setCalories(String(Math.round(Number(item.calories) || 0)));
+    setProtein(String(Math.round((Number(item.protein) || 0) * 10) / 10));
+    setCarbs(String(Math.round((Number(item.carbs) || 0) * 10) / 10));
+    setFat(String(Math.round((Number(item.fat) || 0) * 10) / 10));
+    setSaveToSharedCatalog(false);
+    setIsAiEstimate(item.source === 'ai_estimate');
+    setFormError(null);
   };
 
-  // 1-Tap Quick Add: logs immediately with success notification
+  // Scale macros proportionally when user edits quantity
+  const handleQuantityChange = (text: string) => {
+    setQuantityInput(text);
+    const parsedQty = parseFloat(text);
+    if (!baseNutrition || !Number.isFinite(parsedQty) || parsedQty <= 0) return;
+    const ratio = parsedQty / (baseNutrition.baseQty || 1);
+    setCalories(String(Math.round(baseNutrition.calories * ratio)));
+    setProtein(String(Math.round(baseNutrition.protein * ratio * 10) / 10));
+    setCarbs(String(Math.round(baseNutrition.carbs * ratio * 10) / 10));
+    setFat(String(Math.round(baseNutrition.fat * ratio * 10) / 10));
+  };
+
+  // 1-Tap Quick Add: logs immediately with food's default serving
   const handleQuickAdd = (item: FoodItem) => {
     Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success).catch(() => {});
     setQuickAddedId(item.id);
+    const basis = parseServingBasis(item.serving_size, item.baseQuantity, item.unitLabel);
 
     addMeal({
       name: item.name,
@@ -291,8 +409,12 @@ export default function FoodLogModal({ visible, onClose, initialFood }: FoodLogM
       carbs: Math.round((Number(item.carbs) || 0) * 10) / 10,
       fat: Math.round((Number(item.fat) || 0) * 10) / 10,
       category,
+      quantity: basis.baseQty,
+      unitLabel: basis.unitLabel,
+      servingSize: item.serving_size || `${basis.baseQty} ${basis.unitLabel}`,
+      foodId: item.id,
       time: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
-      date: getLocalTodayDateStr(),
+      date: targetDate || getLocalTodayDateStr(),
     });
 
     setTimeout(() => {
@@ -301,60 +423,167 @@ export default function FoodLogModal({ visible, onClose, initialFood }: FoodLogM
     }, 450);
   };
 
-  const handleSaveMeal = () => {
-    if (!mealName.trim()) return;
-    Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success).catch(() => {});
+  const handleEstimateWithAi = async () => {
+    const queryName = mealName.trim();
+    if (!queryName || isEstimatingAi) return;
+    Haptics.selectionAsync().catch(() => {});
+    setFormError(null);
+    setIsEstimatingAi(true);
+    try {
+      const est = await estimateMealMacros(queryName);
+      setQuantityInput(String(est.baseQuantity));
+      setUnitLabel(est.unitLabel);
+      setFoodCategory(est.category);
+      setBaseNutrition({
+        baseQty: est.baseQuantity,
+        calories: est.calories,
+        protein: est.protein,
+        carbs: est.carbs,
+        fat: est.fat,
+      });
+      setCalories(String(est.calories));
+      setProtein(String(est.protein));
+      setCarbs(String(est.carbs));
+      setFat(String(est.fat));
+      setIsAiEstimate(true);
+    } catch {
+      setFormError('Could not estimate nutrition right now. Please enter values manually.');
+    } finally {
+      setIsEstimatingAi(false);
+    }
+  };
 
-    addMeal({
-      name: mealName.trim(),
-      calories: Math.round(Number(calories) || 0),
-      protein: Math.round((Number(protein) || 0) * 10) / 10,
-      carbs: Math.round((Number(carbs) || 0) * 10) / 10,
-      fat: Math.round((Number(fat) || 0) * 10) / 10,
-      category,
-      time: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
-      date: getLocalTodayDateStr(),
-    });
+  const handleSaveMeal = async () => {
+    const cleanName = mealName.trim();
+    if (!cleanName || isSaving) return;
 
-    // Reset form
-    setMealName('');
+    const qty = Math.max(0.01, parseFloat(quantityInput) || 1);
+    const calNum = Math.round(Number(calories) || 0);
+    const protNum = Math.round((Number(protein) || 0) * 10) / 10;
+    const carbNum = Math.round((Number(carbs) || 0) * 10) / 10;
+    const fatNum = Math.round((Number(fat) || 0) * 10) / 10;
+
+    if (calNum < 0 || protNum < 0 || carbNum < 0 || fatNum < 0) {
+      setFormError('Nutritional values cannot be negative.');
+      return;
+    }
+
+    setIsSaving(true);
+    setFormError(null);
+
+    try {
+      // Edit existing personal food log entry (without duplicating)
+      if (editingMeal) {
+        const res = await updateMeal(editingMeal.id, {
+          name: cleanName,
+          calories: calNum,
+          protein: protNum,
+          carbs: carbNum,
+          fat: fatNum,
+          category,
+          quantity: qty,
+          unitLabel,
+          servingSize: `${qty} ${unitLabel}`,
+        });
+        if (!res.synced && res.error) {
+          setFormError(res.error);
+          setIsSaving(false);
+          return;
+        }
+        Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success).catch(() => {});
+        resetForm();
+        onClose();
+        return;
+      }
+
+      // Optionally save new missing food to shared catalog first
+      let sharedFoodId: string | undefined;
+      if (saveToSharedCatalog) {
+        if (!user?.id) {
+          setFormError('Sign in to contribute foods to the shared database, or uncheck Shared Catalog.');
+          setIsSaving(false);
+          return;
+        }
+        const sharedRes = await addSharedFood({
+          name: cleanName,
+          servingSize: `${qty} ${unitLabel}`,
+          baseQuantity: qty,
+          unitLabel,
+          category: foodCategory,
+          calories: calNum,
+          protein: protNum,
+          carbs: carbNum,
+          fat: fatNum,
+          source: isAiEstimate ? 'ai_estimate' : 'user',
+        });
+        if (sharedRes.error) {
+          setFormError(sharedRes.error);
+          setIsSaving(false);
+          return;
+        }
+        sharedFoodId = sharedRes.food?.id;
+      }
+
+      Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success).catch(() => {});
+
+      addMeal({
+        name: cleanName,
+        calories: calNum,
+        protein: protNum,
+        carbs: carbNum,
+        fat: fatNum,
+        category,
+        quantity: qty,
+        unitLabel,
+        servingSize: `${qty} ${unitLabel}`,
+        foodId: sharedFoodId,
+        time: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
+        date: targetDate || getLocalTodayDateStr(),
+      });
+
+      resetForm();
+      setSearchQuery('');
+      onClose();
+    } finally {
+      setIsSaving(false);
+    }
+  };
+
+  const handleCreateCustomFromQuery = () => {
+    const clean = searchQuery.trim();
+    if (!clean) return;
+    Haptics.selectionAsync().catch(() => {});
+    setMealName(clean);
+    setQuantityInput('1');
+    setUnitLabel('serving');
+    setBaseNutrition(null);
     setCalories('');
     setProtein('');
     setCarbs('');
     setFat('');
-    setSearchQuery('');
-    onClose();
-  };
-
-  const handleCreateCustomFromQuery = () => {
-    if (!searchQuery.trim()) return;
-    Haptics.selectionAsync().catch(() => {});
-    setMealName(searchQuery.trim());
-    setCalories('200');
-    setProtein('20');
-    setCarbs('10');
-    setFat('5');
+    setSaveToSharedCatalog(true);
+    setIsAiEstimate(false);
     setSearchQuery('');
   };
 
   return (
-    <BottomSheet visible={visible} onClose={onClose} title="Log Clinical Fuel">
-      <KeyboardAvoidingView
-        behavior={Platform.OS === 'ios' ? 'padding' : undefined}
-        style={styles.keyboardContainer}
-      >
-        <ScrollView
-          showsVerticalScrollIndicator={false}
-          contentContainerStyle={styles.scrollContent}
-          keyboardShouldPersistTaps="handled"
-        >
+    <BottomSheet
+      visible={visible}
+      variant="sky"
+      onClose={onClose}
+      title={editingMeal ? 'Edit Logged Meal' : 'Add Meal'}
+      scrollable={true}
+    >
+      <View style={styles.scrollContent}>
+          {!editingMeal && (
+          <>
           {/* Synchronized Live Search Bar */}
           <View style={styles.searchBox}>
             <Search size={16} color={colors.blue600} />
             <TextInput
               value={searchQuery}
               onChangeText={setSearchQuery}
-              placeholder="Search verified foods, protein, calcium..."
+              placeholder="Search foods (e.g. spring rolls, milk, rice)..."
               placeholderTextColor={colors.slate400}
               style={styles.searchInput}
               autoCapitalize="none"
@@ -412,9 +641,9 @@ export default function FoodLogModal({ visible, onClose, initialFood }: FoodLogM
                 ? `Results for "${searchQuery}" (${searchResults.length})`
                 : selectedCategoryFilter !== 'All'
                 ? `${selectedCategoryFilter} Foods (${searchResults.length})`
-                : `Verified Clinical Catalog (${searchResults.length})`}
+                : `Shared Food Catalog (${searchResults.length})`}
             </Text>
-            <Text style={styles.resultsHeaderHint}>Tap row to edit • Tap + to 1-tap log</Text>
+            <Text style={styles.resultsHeaderHint}>Tap to set qty • Tap + to quick log</Text>
           </View>
 
           {/* Results List */}
@@ -439,9 +668,18 @@ export default function FoodLogModal({ visible, onClose, initialFood }: FoodLogM
                     activeOpacity={0.7}
                   >
                     <View style={styles.foodInfo}>
-                      <Text style={styles.foodName} numberOfLines={1}>
-                        {item.name}
-                      </Text>
+                      <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
+                        <Text style={styles.foodName} numberOfLines={1}>
+                          {item.name}
+                        </Text>
+                        {item.isVerified === false && (
+                          <View style={styles.communityTag}>
+                            <Text style={styles.communityTagText}>
+                              {item.source === 'ai_estimate' ? 'AI Est.' : 'Community'}
+                            </Text>
+                          </View>
+                        )}
+                      </View>
                       <View style={styles.foodSubtitleRow}>
                         {item.category && (
                           <View style={styles.catBadgePill}>
@@ -467,7 +705,6 @@ export default function FoodLogModal({ visible, onClose, initialFood }: FoodLogM
                         <Text style={styles.foodProtein}>{formatMacro(item.protein)}g P</Text>
                       </View>
 
-                      {/* 1-Tap Quick Add Button */}
                       <TouchableOpacity
                         onPress={(e) => {
                           e.stopPropagation();
@@ -490,12 +727,25 @@ export default function FoodLogModal({ visible, onClose, initialFood }: FoodLogM
                   </TouchableOpacity>
                 );
               })}
+
+              {searchQuery.trim().length >= 2 && (
+                <TouchableOpacity
+                  onPress={handleCreateCustomFromQuery}
+                  style={styles.inlineMissingBtn}
+                  activeOpacity={0.75}
+                >
+                  <Plus size={13} color="#2563EB" />
+                  <Text style={styles.inlineMissingBtnText}>
+                    Food not listed? Add &ldquo;{searchQuery.trim()}&rdquo; as a new food
+                  </Text>
+                </TouchableOpacity>
+              )}
             </View>
           ) : (
             <View style={styles.emptyContainer}>
               <AlertCircle size={22} color={colors.slate400} />
               <Text style={styles.emptyText}>
-                No verified foods found matching &ldquo;{searchQuery}&rdquo;.
+                Food not found matching &ldquo;{searchQuery}&rdquo;.
               </Text>
               <TouchableOpacity
                 onPress={handleCreateCustomFromQuery}
@@ -504,20 +754,54 @@ export default function FoodLogModal({ visible, onClose, initialFood }: FoodLogM
               >
                 <Plus size={14} color="#2563EB" />
                 <Text style={styles.customAddBtnText}>
-                  Create custom food &ldquo;{searchQuery}&rdquo;
+                  Food not found? Add &ldquo;{searchQuery}&rdquo;
                 </Text>
               </TouchableOpacity>
             </View>
           )}
+          </>
+          )}
 
-          {/* Custom Edit / Log Section */}
+          {/* Custom / Quantity Edit / Log Section */}
           <View style={styles.formCard}>
             <View style={styles.formHeaderRow}>
               <Text style={styles.formTitle}>
-                {mealName ? 'Confirm & Log Details' : 'Manual Entry'}
+                {editingMeal ? 'Update Food Entry' : mealName ? 'Quantity & Nutrition Details' : 'Add or Log Food'}
               </Text>
-              <Text style={styles.formSubtitle}>Adjust portion or macros</Text>
+              {mealName.trim().length >= 2 && !editingMeal && (
+                <TouchableOpacity
+                  onPress={handleEstimateWithAi}
+                  disabled={isEstimatingAi}
+                  style={styles.aiEstimateBtn}
+                  activeOpacity={0.75}
+                >
+                  {isEstimatingAi ? (
+                    <ActivityIndicator size="small" color="#7C3AED" />
+                  ) : (
+                    <Sparkles size={13} color="#7C3AED" />
+                  )}
+                  <Text style={styles.aiEstimateBtnText}>
+                    {isEstimatingAi ? 'Estimating...' : 'Estimate with AI'}
+                  </Text>
+                </TouchableOpacity>
+              )}
             </View>
+
+            {isAiEstimate && (
+              <View style={styles.aiEstimateNotice}>
+                <Sparkles size={13} color="#B45309" />
+                <Text style={styles.aiEstimateNoticeText}>
+                  AI Estimate — Please review and edit values before saving.
+                </Text>
+              </View>
+            )}
+
+            {formError && (
+              <View style={styles.formErrorBox}>
+                <AlertCircle size={14} color="#DC2626" />
+                <Text style={styles.formErrorText}>{formError}</Text>
+              </View>
+            )}
 
             {/* Food Name */}
             <View style={styles.fieldGroup}>
@@ -525,11 +809,51 @@ export default function FoodLogModal({ visible, onClose, initialFood }: FoodLogM
               <TextInput
                 value={mealName}
                 onChangeText={setMealName}
-                placeholder="e.g. Boiled eggs, Salmon, Casein shake"
+                placeholder="e.g. Spring Rolls, Boiled Eggs, Whole Milk"
                 placeholderTextColor={colors.slate400}
                 style={styles.input}
               />
             </View>
+
+            {/* Quantity & Serving Unit Row */}
+            <View style={styles.qtyUnitRow}>
+              <View style={{ flex: 1, gap: 4 }}>
+                <Text style={styles.fieldLabel}>QUANTITY</Text>
+                <TextInput
+                  value={quantityInput}
+                  onChangeText={handleQuantityChange}
+                  keyboardType="decimal-pad"
+                  placeholder="1"
+                  placeholderTextColor={colors.slate400}
+                  style={styles.input}
+                />
+              </View>
+              <View style={{ flex: 1.3, gap: 4 }}>
+                <Text style={styles.fieldLabel}>SERVING UNIT</Text>
+                <TextInput
+                  value={unitLabel}
+                  onChangeText={setUnitLabel}
+                  placeholder="roll, g, ml, bowl"
+                  placeholderTextColor={colors.slate400}
+                  style={styles.input}
+                />
+              </View>
+            </View>
+
+            <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: 6 }}>
+              {COMMON_UNITS.map((u) => (
+                <TouchableOpacity
+                  key={u}
+                  onPress={() => {
+                    Haptics.selectionAsync().catch(() => {});
+                    setUnitLabel(u);
+                  }}
+                  style={[styles.unitChip, unitLabel === u && styles.unitChipActive]}
+                >
+                  <Text style={[styles.unitChipText, unitLabel === u && styles.unitChipTextActive]}>{u}</Text>
+                </TouchableOpacity>
+              ))}
+            </ScrollView>
 
             {/* Meal Time Selector */}
             <View style={styles.fieldGroup}>
@@ -611,24 +935,56 @@ export default function FoodLogModal({ visible, onClose, initialFood }: FoodLogM
               </View>
             </View>
 
+            {/* Shared Catalog Opt-In (when adding new/custom food) */}
+            {!editingMeal && (
+              <TouchableOpacity
+                onPress={() => {
+                  Haptics.selectionAsync().catch(() => {});
+                  setSaveToSharedCatalog(!saveToSharedCatalog);
+                }}
+                style={[styles.sharedToggleRow, saveToSharedCatalog && styles.sharedToggleRowActive]}
+                activeOpacity={0.8}
+              >
+                <Globe size={15} color={saveToSharedCatalog ? '#0284C7' : '#64748B'} />
+                <View style={{ flex: 1 }}>
+                  <Text style={styles.sharedToggleTitle}>
+                    Save to Shared Food Database
+                  </Text>
+                  <Text style={styles.sharedToggleSub}>
+                    Makes this food searchable for all Tallgrame users
+                  </Text>
+                </View>
+                <View style={[styles.sharedCheck, saveToSharedCatalog && styles.sharedCheckActive]}>
+                  {saveToSharedCatalog && <Check size={12} color="#FFFFFF" strokeWidth={3} />}
+                </View>
+              </TouchableOpacity>
+            )}
+
             {/* Save Button */}
             <TouchableOpacity
               onPress={handleSaveMeal}
-              disabled={!mealName.trim()}
+              disabled={!mealName.trim() || isSaving}
               style={[
                 styles.saveButton,
-                !mealName.trim() && styles.saveButtonDisabled,
+                (!mealName.trim() || isSaving) && styles.saveButtonDisabled,
               ]}
               activeOpacity={0.8}
             >
-              <Check size={16} color="#FFFFFF" strokeWidth={2.5} />
+              {isSaving ? (
+                <ActivityIndicator size="small" color="#FFFFFF" />
+              ) : (
+                <Check size={16} color="#FFFFFF" strokeWidth={2.5} />
+              )}
               <Text style={styles.saveButtonText}>
-                {mealName ? `Save "${mealName}" to ${category}` : 'Save Food Entry'}
+                {editingMeal
+                  ? `Update "${mealName}"`
+                  : mealName
+                  ? `Log ${quantityInput || '1'} ${unitLabel} "${mealName}"`
+                  : 'Save Food Entry'}
               </Text>
             </TouchableOpacity>
           </View>
-        </ScrollView>
-      </KeyboardAvoidingView>
+      </View>
     </BottomSheet>
   );
 }
@@ -951,5 +1307,148 @@ const styles = StyleSheet.create({
     fontSize: 14,
     fontWeight: '800',
     color: '#FFFFFF',
+  },
+  communityTag: {
+    paddingHorizontal: 6,
+    paddingVertical: 1,
+    borderRadius: 6,
+    backgroundColor: '#FEF3C7',
+    borderWidth: 1,
+    borderColor: '#FDE68A',
+  },
+  communityTagText: {
+    fontSize: 9,
+    fontWeight: '700',
+    color: '#B45309',
+  },
+  inlineMissingBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 6,
+    paddingVertical: 10,
+    borderRadius: 12,
+    borderWidth: 1,
+    borderStyle: 'dashed',
+    borderColor: '#93C5FD',
+    backgroundColor: '#EFF6FF',
+    marginTop: 4,
+  },
+  inlineMissingBtnText: {
+    fontSize: 12,
+    fontWeight: '700',
+    color: '#2563EB',
+  },
+  aiEstimateBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 5,
+    paddingHorizontal: 10,
+    paddingVertical: 5,
+    borderRadius: 10,
+    backgroundColor: '#F5F3FF',
+    borderWidth: 1,
+    borderColor: '#DDD6FE',
+  },
+  aiEstimateBtnText: {
+    fontSize: 11,
+    fontWeight: '700',
+    color: '#7C3AED',
+  },
+  aiEstimateNotice: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    backgroundColor: '#FFFBEB',
+    borderWidth: 1,
+    borderColor: '#FDE68A',
+    borderRadius: 10,
+    paddingHorizontal: 10,
+    paddingVertical: 7,
+  },
+  aiEstimateNoticeText: {
+    flex: 1,
+    fontSize: 11,
+    fontWeight: '600',
+    color: '#B45309',
+  },
+  formErrorBox: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    backgroundColor: '#FEF2F2',
+    borderWidth: 1,
+    borderColor: '#FECACA',
+    borderRadius: 10,
+    paddingHorizontal: 10,
+    paddingVertical: 7,
+  },
+  formErrorText: {
+    flex: 1,
+    fontSize: 11,
+    fontWeight: '600',
+    color: '#DC2626',
+  },
+  qtyUnitRow: {
+    flexDirection: 'row',
+    gap: 8,
+  },
+  unitChip: {
+    paddingHorizontal: 10,
+    paddingVertical: 5,
+    borderRadius: 10,
+    backgroundColor: '#F1F5F9',
+    borderWidth: 1,
+    borderColor: '#E2E8F0',
+  },
+  unitChipActive: {
+    backgroundColor: '#EFF6FF',
+    borderColor: '#2563EB',
+  },
+  unitChipText: {
+    fontSize: 11,
+    fontWeight: '600',
+    color: '#475569',
+  },
+  unitChipTextActive: {
+    color: '#2563EB',
+    fontWeight: '700',
+  },
+  sharedToggleRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 10,
+    padding: 10,
+    borderRadius: 12,
+    backgroundColor: '#F8FAFC',
+    borderWidth: 1,
+    borderColor: '#E2E8F0',
+  },
+  sharedToggleRowActive: {
+    backgroundColor: '#F0F9FF',
+    borderColor: '#7DD3FC',
+  },
+  sharedToggleTitle: {
+    fontSize: 12,
+    fontWeight: '700',
+    color: '#0F172A',
+  },
+  sharedToggleSub: {
+    fontSize: 10.5,
+    color: '#64748B',
+  },
+  sharedCheck: {
+    width: 20,
+    height: 20,
+    borderRadius: 6,
+    borderWidth: 1.5,
+    borderColor: '#CBD5E1',
+    alignItems: 'center',
+    justifyContent: 'center',
+    backgroundColor: '#FFFFFF',
+  },
+  sharedCheckActive: {
+    backgroundColor: '#0284C7',
+    borderColor: '#0284C7',
   },
 });

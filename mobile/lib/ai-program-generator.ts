@@ -1,5 +1,5 @@
 import { StretchExercise, ProgramWeekInfo, PROGRAM_WEEK_METADATA, CLINICAL_STRETCHES } from './store';
-import { GEMINI_API_KEY, GEMINI_MODEL } from './gemini';
+import { classifyArchetypeViaServer } from './gemini';
 
 export interface BiomechanicalClassification {
   archetype: 'KYPHOSIS_THORACIC' | 'LUMBAR_PELVIC_COMPRESSION' | 'AXIAL_DISC_COMPRESSION' | 'GROWTH_PLATE_KINETIC';
@@ -32,59 +32,22 @@ export async function classifyBiomechanicalArchetype(
   const concern = diagnostic.postureConcern || 'Forward head & rounded shoulders';
   const fatigue = diagnostic.spinalFatigue || 'Moderate midday spinal compression';
 
-  // 1. Try Gemini API with ultra-compact prompt if key is available
-  if (GEMINI_API_KEY && GEMINI_API_KEY !== 'your-gemini-api-key') {
-    const compactPrompt = `Patient Diagnostic:
-Age: ${age}, Gender: ${gender}, Sitting: ${sitting}, Concern: ${concern}, Spinal Fatigue: ${fatigue}.
-
-Classify into exactly 1 Archetype:
-- KYPHOSIS_THORACIC (Thoracic kyphosis, forward head, rounded shoulders)
-- LUMBAR_PELVIC_COMPRESSION (Anterior pelvic tilt, tight hip flexors, lumbar compression)
-- AXIAL_DISC_COMPRESSION (High sedentary compression, intervertebral fluid loss)
-- GROWTH_PLATE_KINETIC (General vertical elongation & epiphyseal stimulation)
-
-Return ONLY valid JSON (no markdown, no backticks):
-{"archetype":"KYPHOSIS_THORACIC|LUMBAR_PELVIC_COMPRESSION|AXIAL_DISC_COMPRESSION|GROWTH_PLATE_KINETIC","archetypeName":"Display Name","intensity":"Beginner|Intermediate|Advanced","focus":"Specific biomechanical focus","rationale":"1-sentence clinical explanation"}`;
-
-    const candidateModels = Array.from(
-      new Set([GEMINI_MODEL, 'gemini-3.5-flash-lite', 'gemini-2.5-flash-lite', 'gemini-2.0-flash'])
-    );
-
-    for (const model of candidateModels) {
-      try {
-        const url = `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${GEMINI_API_KEY}`;
-        const res = await fetch(url, {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({
-            contents: [{ role: 'user', parts: [{ text: compactPrompt }] }],
-            generationConfig: {
-              temperature: 0.1,
-              maxOutputTokens: 160,
-            },
-          }),
-        });
-
-        if (res.ok) {
-          const json = await res.json();
-          let rawText = json?.candidates?.[0]?.content?.parts?.[0]?.text || '';
-          rawText = rawText.replace(/```json/gi, '').replace(/```/g, '').trim();
-
-          const parsed = JSON.parse(rawText);
-          if (parsed && parsed.archetype) {
-            return {
-              archetype: parsed.archetype,
-              archetypeName: parsed.archetypeName || getArchetypeDisplayName(parsed.archetype),
-              intensity: parsed.intensity || (age < 15 ? 'Beginner' : 'Intermediate'),
-              focus: parsed.focus || 'Axial spinal decompression and posture verticality',
-              rationale: parsed.rationale || 'Restoring intervertebral disc hydration to optimize diurnal stature.',
-            };
-          }
-        }
-      } catch (err) {
-        // Fall through to offline pediatric clinical classification
-      }
-    }
+  // 1. Try authenticated server-side /api/gemini proxy (keeps API key on server)
+  const parsed = await classifyArchetypeViaServer({
+    age,
+    gender,
+    sittingHours: sitting,
+    postureConcern: concern,
+    spinalFatigue: fatigue,
+  });
+  if (parsed && parsed.archetype) {
+    return {
+      archetype: parsed.archetype,
+      archetypeName: parsed.archetypeName || getArchetypeDisplayName(parsed.archetype),
+      intensity: parsed.intensity || (age < 15 ? 'Beginner' : 'Intermediate'),
+      focus: parsed.focus || 'Axial spinal decompression and posture verticality',
+      rationale: parsed.rationale || 'Restoring intervertebral disc hydration to optimize diurnal stature.',
+    };
   }
 
   // 2. Intelligent Offline Fallback: Deterministic Pediatric Biomechanical Classification

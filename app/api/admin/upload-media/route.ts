@@ -22,7 +22,7 @@ const ALLOWED_EXTENSIONS = new Set(['jpg', 'jpeg', 'png', 'webp', 'gif', 'mp4', 
 export async function POST(request: Request) {
   if (!verifyAdminApiToken(request)) {
     return NextResponse.json(
-      { error: 'Unauthorized: Invalid or missing x-admin-token header' },
+      { error: 'Unauthorized: Admin session required' },
       { status: 401 }
     )
   }

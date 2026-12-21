@@ -79,6 +79,10 @@ export interface LoggedMeal {
   category: 'Breakfast' | 'Lunch' | 'Dinner' | 'Bedtime Anabolic' | 'Snack';
   time: string;
   date?: string; // YYYY-MM-DD
+  quantity?: number;
+  unitLabel?: string;
+  servingSize?: string;
+  foodId?: string;
 }
 
 export interface SleepLog {
@@ -1215,7 +1219,21 @@ interface AppState {
   toggleStretch: (index: number, dateStr?: string) => void;
   markStretchComplete: (index: number, dateStr?: string) => void;
   addMeal: (meal: Omit<LoggedMeal, 'id'>) => void;
+  updateMeal: (id: string, updates: Partial<Omit<LoggedMeal, 'id'>>) => Promise<{ synced: boolean; error?: string }>;
   deleteMeal: (id: string) => void;
+  addSharedFood: (food: {
+    name: string;
+    servingSize: string;
+    baseQuantity: number;
+    unitLabel: string;
+    category: string;
+    calories: number;
+    protein: number;
+    carbs: number;
+    fat: number;
+    source?: 'user' | 'ai_estimate';
+    clinicalRationale?: string;
+  }) => Promise<{ food?: any; duplicate?: boolean; error?: string }>;
   addSleepLog: (log: Omit<SleepLog, 'id' | 'timestamp'>) => void;
   deleteSleepLog: (id: string) => void;
   setSleepTargetHours: (hrs: number) => void;
@@ -2064,10 +2082,16 @@ export const useAppStore = create<AppState>()(
 
       addMeal: (mealData) => {
         const todayStr = mealData.date || getLocalTodayDateStr();
+        const qty = Math.max(0.01, Number(mealData.quantity) || 1);
+        const unitLabel = mealData.unitLabel || 'serving';
+        const servingSize = mealData.servingSize || `${qty} ${unitLabel}`;
         const newMeal: LoggedMeal = {
           ...mealData,
-          id: `meal-${Date.now()}`,
+          id: `meal-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
           date: todayStr,
+          quantity: qty,
+          unitLabel,
+          servingSize,
           calories: Math.round(Number(mealData.calories) || 0),
           protein: Math.round((Number(mealData.protein) || 0) * 10) / 10,
           carbs: Math.round((Number(mealData.carbs) || 0) * 10) / 10,
@@ -2079,21 +2103,99 @@ export const useAppStore = create<AppState>()(
 
         const user = get().user;
         if (isSupabaseConfigured() && user?.id) {
+          const basePayload = {
+            id: newMeal.id,
+            user_id: user.id,
+            name: newMeal.name,
+            serving_size: servingSize,
+            category: newMeal.category,
+            calories: newMeal.calories,
+            protein: newMeal.protein,
+            carbs: newMeal.carbs,
+            fat: newMeal.fat,
+            active: true,
+          };
           void supabase
             .from('meals')
             .insert({
-              id: newMeal.id,
-              user_id: user.id,
-              name: newMeal.name,
-              serving_size: '1 serving',
-              category: newMeal.category,
-              calories: newMeal.calories,
-              protein: newMeal.protein,
-              carbs: newMeal.carbs,
-              fat: newMeal.fat,
-              active: true,
+              ...basePayload,
+              logged_date: todayStr,
+              quantity: qty,
+              unit_label: unitLabel,
+              source: 'user',
             })
-            .then(null, () => {});
+            .then(({ error }) => {
+              if (error) {
+                // Fallback if 20261218 columns are not yet migrated
+                void supabase.from('meals').insert(basePayload).then(null, () => {});
+              }
+            });
+        }
+      },
+
+      updateMeal: async (id, updates) => {
+        const existing = get().meals.find((m) => m.id === id);
+        if (!existing) return { synced: false, error: 'Meal entry not found' };
+
+        const updatedMeal: LoggedMeal = {
+          ...existing,
+          ...updates,
+          calories: Math.round(Number(updates.calories ?? existing.calories) || 0),
+          protein: Math.round((Number(updates.protein ?? existing.protein) || 0) * 10) / 10,
+          carbs: Math.round((Number(updates.carbs ?? existing.carbs) || 0) * 10) / 10,
+          fat: Math.round((Number(updates.fat ?? existing.fat) || 0) * 10) / 10,
+        };
+
+        set((state) => ({
+          meals: state.meals.map((m) => (m.id === id ? updatedMeal : m)),
+        }));
+        get().checkBadges();
+
+        const user = get().user;
+        if (!isSupabaseConfigured() || !user?.id) {
+          return { synced: true };
+        }
+
+        try {
+          const { error } = await supabase
+            .from('meals')
+            .update({
+              name: updatedMeal.name,
+              serving_size: updatedMeal.servingSize || '1 serving',
+              category: updatedMeal.category,
+              calories: updatedMeal.calories,
+              protein: updatedMeal.protein,
+              carbs: updatedMeal.carbs,
+              fat: updatedMeal.fat,
+              logged_date: updatedMeal.date || getLocalTodayDateStr(),
+              quantity: updatedMeal.quantity ?? 1,
+              unit_label: updatedMeal.unitLabel || 'serving',
+              updated_at: new Date().toISOString(),
+            })
+            .eq('id', id)
+            .eq('user_id', user.id);
+
+          if (error) {
+            // Fallback update with core columns if 20261218 columns are absent
+            const { error: fbErr } = await supabase
+              .from('meals')
+              .update({
+                name: updatedMeal.name,
+                serving_size: updatedMeal.servingSize || '1 serving',
+                category: updatedMeal.category,
+                calories: updatedMeal.calories,
+                protein: updatedMeal.protein,
+                carbs: updatedMeal.carbs,
+                fat: updatedMeal.fat,
+              })
+              .eq('id', id)
+              .eq('user_id', user.id);
+
+            if (fbErr) return { synced: false, error: fbErr.message };
+          }
+          return { synced: true };
+        } catch (err: any) {
+          return { synced: false, error: err?.message || 'Failed to update meal' };
         }
       },
 
@@ -2101,7 +2203,95 @@ export const useAppStore = create<AppState>()(
         set((state) => ({ meals: state.meals.filter((m) => m.id !== id) }));
         const user = get().user;
         if (isSupabaseConfigured() && user?.id) {
-          void supabase.from('meals').delete().eq('id', id).then(null, () => {});
+          void supabase.from('meals').delete().eq('id', id).eq('user_id', user.id).then(null, () => {});
+        }
+      },
+
+      addSharedFood: async (food) => {
+        const cleanName = String(food.name || '').trim();
+        if (cleanName.length < 2 || cleanName.length > 120) {
+          return { error: 'Food name must be between 2 and 120 characters.' };
+        }
+        if (food.calories < 0 || food.calories > 5000 || food.protein < 0 || food.carbs < 0 || food.fat < 0) {
+          return { error: 'Nutritional values must be valid non-negative numbers.' };
+        }
+
+        const localEntry = {
+          id: `food-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+          name: cleanName,
+          serving_size: food.servingSize || `${food.baseQuantity || 1} ${food.unitLabel || 'serving'}`,
+          baseQuantity: Math.max(0.01, Number(food.baseQuantity) || 1),
+          unitLabel: food.unitLabel || 'serving',
+          category: food.category || 'High Protein',
+          calories: Math.round(Number(food.calories) || 0),
+          protein: Math.round((Number(food.protein) || 0) * 10) / 10,
+          carbs: Math.round((Number(food.carbs) || 0) * 10) / 10,
+          fat: Math.round((Number(food.fat) || 0) * 10) / 10,
+          calcium: 0,
+          zinc: 0,
+          vitaminD3: 0,
+          source: food.source || 'user',
+          isVerified: false,
+          clinicalRationale:
+            food.clinicalRationale ||
+            (food.source === 'ai_estimate'
+              ? 'AI-estimated community food'
+              : 'Community-contributed food'),
+          active: true,
+        };
+
+        if (!isSupabaseConfigured()) {
+          set((state) => ({ livePresetMeals: [localEntry, ...(state.livePresetMeals || [])] }));
+          return { food: localEntry, duplicate: false };
+        }
+
+        try {
+          const { data, error } = await supabase.rpc('add_shared_food_item', {
+            p_name: cleanName,
+            p_serving_size: localEntry.serving_size,
+            p_base_quantity: localEntry.baseQuantity,
+            p_unit_label: localEntry.unitLabel,
+            p_category: localEntry.category,
+            p_calories: localEntry.calories,
+            p_protein: localEntry.protein,
+            p_carbs: localEntry.carbs,
+            p_fat: localEntry.fat,
+            p_source: localEntry.source,
+            p_clinical_rationale: localEntry.clinicalRationale,
+          });
+
+          if (!error && data?.food) {
+            const dbFood = {
+              id: String(data.food.id),
+              name: String(data.food.name),
+              serving_size: data.food.serving_size || localEntry.serving_size,
+              baseQuantity: Number(data.food.base_quantity) || 1,
+              unitLabel: data.food.unit_label || 'serving',
+              category: data.food.category || 'High Protein',
+              calories: Number(data.food.calories) || 0,
+              protein: Number(data.food.protein) || 0,
+              carbs: Number(data.food.carbs) || 0,
+              fat: Number(data.food.fat) || 0,
+              calcium: 0,
+              zinc: 0,
+              vitaminD3: 0,
+              source: data.food.source || localEntry.source,
+              isVerified: Boolean(data.food.is_verified),
+              clinicalRationale: data.food.clinical_rationale || '',
+              active: true,
+            };
+            set((state) => {
+              const filtered = (state.livePresetMeals || []).filter(
+                (m: any) => String(m.id) !== dbFood.id && String(m.name).toLowerCase() !== dbFood.name.toLowerCase()
+              );
+              return { livePresetMeals: [dbFood, ...filtered] };
+            });
+            return { food: dbFood, duplicate: Boolean(data.duplicate) };
+          }
+
+          return { error: error?.message || 'Unable to save food to shared catalog.' };
+        } catch (err: any) {
+          return { error: err?.message || 'Network error saving shared food.' };
         }
       },
 
@@ -2361,20 +2551,33 @@ export const useAppStore = create<AppState>()(
               hydratedLastActive = profile.last_active_date;
               updates.lastActiveDate = profile.last_active_date;
             }
-            // Restore stature and biometrics so Current Stature is never 'Not Set' on relogin
-            if (profile.current_height && (!get().quizData || !get().quizData?.currentHeight)) {
+            // Hydrate server-side AI quota state so relogin/device switches cannot reset daily limits
+            if (typeof profile.ai_questions_used === 'number') {
+              updates.aiQuestionsUsedToday = Math.max(0, profile.ai_questions_used);
+            }
+            if (typeof profile.ai_window_start === 'number' && profile.ai_window_start > 0) {
+              updates.aiWindowStart = profile.ai_window_start;
+            }
+            // Sync user name & biometrics from authoritative server profile
+            const curUser = get().user;
+            if (curUser && profile.name && profile.name !== curUser.name) {
+              updates.user = { ...curUser, name: profile.name };
+            }
+            if (profile.current_height) {
+              const existingQuiz = get().quizData;
               updates.quizData = {
-                gender: (profile.gender?.toLowerCase() as 'male' | 'female') || 'male',
-                age: profile.age || 17,
+                ...(existingQuiz || {}),
+                gender: (profile.gender?.toLowerCase() as 'male' | 'female') || existingQuiz?.gender || 'male',
+                age: profile.age || existingQuiz?.age || 17,
                 currentHeight: Number(profile.current_height),
-                fatherHeight: Number(profile.father_height || 178),
-                motherHeight: Number(profile.mother_height || 164),
-                dreamHeight: Number(profile.predicted_height || 182),
-                sittingHours: '6-8 hours/day',
-                sleepHours: '7-8 hours/night',
-                activityLevel: 'Moderate',
-                dietType: 'Balanced Whole Food',
-                motivation: 'Maximize vertical stature and posture',
+                fatherHeight: Number(profile.father_height || existingQuiz?.fatherHeight || 178),
+                motherHeight: Number(profile.mother_height || existingQuiz?.motherHeight || 164),
+                dreamHeight: Number(profile.predicted_height || existingQuiz?.dreamHeight || 182),
+                sittingHours: existingQuiz?.sittingHours || '6-8 hours/day',
+                sleepHours: existingQuiz?.sleepHours || '7-8 hours/night',
+                activityLevel: existingQuiz?.activityLevel || 'Moderate',
+                dietType: existingQuiz?.dietType || 'Balanced Whole Food',
+                motivation: existingQuiz?.motivation || 'Maximize vertical stature and posture',
               };
             }
             set(updates);
@@ -2444,9 +2647,9 @@ export const useAppStore = create<AppState>()(
             });
           }
 
-          if (mealsRes.status === 'fulfilled' && mealsRes.value.data && mealsRes.value.data.length > 0) {
+          if (mealsRes.status === 'fulfilled' && !mealsRes.value.error && Array.isArray(mealsRes.value.data)) {
             const mappedMeals: LoggedMeal[] = mealsRes.value.data.map((m: any) => {
-              const d = m.created_at ? m.created_at.split('T')[0] : getLocalTodayDateStr();
+              const d = m.logged_date || (m.created_at ? m.created_at.split('T')[0] : getLocalTodayDateStr());
               activityDates.push(d);
               return {
                 id: m.id,
@@ -2460,6 +2663,9 @@ export const useAppStore = create<AppState>()(
                   ? new Date(m.created_at).toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' })
                   : '12:00 PM',
                 date: d,
+                quantity: m.quantity ? Number(m.quantity) : undefined,
+                unitLabel: m.unit_label || undefined,
+                servingSize: m.serving_size || undefined,
               };
             });
             set({ meals: mappedMeals });
@@ -2840,12 +3046,14 @@ export const useAppStore = create<AppState>()(
             set({ badges: mappedBadges });
           }
 
-          // 5. Preset Meals — map snake_case DB fields to the shape FoodLogModal expects
-          if (mealsRes.status === 'fulfilled' && mealsRes.value.data && mealsRes.value.data.length > 0) {
+          // 5. Preset & Community Shared Meals — map snake_case DB fields to FoodLogModal shape
+          if (mealsRes.status === 'fulfilled' && !mealsRes.value.error && Array.isArray(mealsRes.value.data)) {
             const mappedMeals = mealsRes.value.data.map((m: any) => ({
               id: String(m.id),
               name: m.name,
               serving_size: m.serving_size || '1 serving',
+              baseQuantity: Number(m.base_quantity) || 1,
+              unitLabel: m.unit_label || 'serving',
               category: m.category || 'High Protein',
               calories: Number(m.calories) || 0,
               protein: Number(m.protein) || 0,
@@ -2855,6 +3063,8 @@ export const useAppStore = create<AppState>()(
               zinc: Number(m.zinc ?? 0),
               vitaminD3: Number(m.vitamin_d3 ?? 0),
               clinicalRationale: m.clinical_rationale || '',
+              source: m.source || 'admin',
+              isVerified: m.is_verified !== false,
               active: m.active !== false,
             }));
             set({ livePresetMeals: mappedMeals });
@@ -2974,21 +3184,34 @@ export const useAppStore = create<AppState>()(
 
       deleteAccount: async () => {
         try {
+          // 1. Delete all locally cached exported PDF files
+          const { deleteExportedPdfFiles } = await import('./pdf-export');
+          await deleteExportedPdfFiles().catch(() => {});
+        } catch {}
+        try {
           if (isSupabaseConfigured()) {
             await (supabase.rpc('delete_user_account') as any);
             await supabase.auth.signOut();
           }
-        } catch (e) {
+        } catch {
           // Graceful handling
         }
+        try {
+          const { logoutRevenueCat } = await import('./revenuecat');
+          await logoutRevenueCat().catch(() => {});
+        } catch {}
         await AsyncStorage.clear().catch(() => {});
         set({
           quizData: null,
           isPremium: false,
+          subscriptionTier: 'Free',
+          activePlanId: 'plan_free',
           streakDays: 0,
           completedStretches: [],
+          completedStretchesByDate: {},
           meals: [],
           sleepLogs: [],
+          chatMessages: [],
           user: null,
           unlockedBadgeIds: [],
           newlyUnlockedBadge: null,

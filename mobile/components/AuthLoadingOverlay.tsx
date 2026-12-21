@@ -34,7 +34,7 @@ export default function AuthLoadingOverlay({
     <Modal visible={visible} transparent animationType="fade" statusBarTranslucent>
       <View style={styles.backdrop}>
         {Platform.OS === 'ios' && (
-          <BlurView intensity={40} tint="dark" style={StyleSheet.absoluteFill} />
+          <BlurView intensity={35} tint="light" style={StyleSheet.absoluteFill} />
         )}
         <Animated.View
           entering={FadeIn.duration(220)}
@@ -54,7 +54,7 @@ export default function AuthLoadingOverlay({
             </LinearGradient>
           </View>
 
-          <ActivityIndicator size="large" color="#2563EB" style={styles.spinner} />
+          <ActivityIndicator size="large" color="#158DF2" style={styles.spinner} />
 
           <Text style={styles.title}>{title}</Text>
           <Text style={styles.subtitle}>{subtitle}</Text>
@@ -72,7 +72,7 @@ export default function AuthLoadingOverlay({
 const styles = StyleSheet.create({
   backdrop: {
     flex: 1,
-    backgroundColor: 'rgba(15, 23, 42, 0.72)',
+    backgroundColor: 'rgba(243, 248, 255, 0.86)',
     alignItems: 'center',
     justifyContent: 'center',
     paddingHorizontal: 28,
@@ -86,8 +86,8 @@ const styles = StyleSheet.create({
     paddingHorizontal: 24,
     alignItems: 'center',
     borderWidth: 1,
-    borderColor: '#E2E8F0',
-    shadowColor: '#0F172A',
+    borderColor: '#E2EEFC',
+    shadowColor: '#158DF2',
     shadowOffset: { width: 0, height: 12 },
     shadowOpacity: 0.22,
     shadowRadius: 24,

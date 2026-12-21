@@ -221,7 +221,8 @@ export async function POST(request: Request) {
   const mapped = mapProductToPlan(productId, planName)
   const supabase = getServiceSupabase()
 
-  // Verify against RevenueCat REST API if REST secret key is present
+  // Verify against RevenueCat REST API if REST secret key is present;
+  // in production, never allow unverified client-only paid plan grants without RevenueCat or admin auth.
   const rcSubscriber = await queryRevenueCatSubscriber(userId)
   if (rcSubscriber?.entitlements) {
     const activeEntitlement = Object.values(rcSubscriber.entitlements).find((entry: any) => {
@@ -236,6 +237,16 @@ export async function POST(request: Request) {
         { status: 403 }
       )
     }
+  } else if (
+    mapped.isPremium &&
+    !auth.isAdmin &&
+    process.env.ALLOW_SANDBOX_SUBSCRIPTION_SYNC !== 'true' &&
+    process.env.NODE_ENV === 'production'
+  ) {
+    return NextResponse.json(
+      { error: 'Paid subscription verification requires RevenueCat server credentials' },
+      { status: 403 }
+    )
   }
 
   const { data: existingProfile } = await supabase

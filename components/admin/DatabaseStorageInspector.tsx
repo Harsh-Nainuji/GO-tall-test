@@ -67,15 +67,8 @@ export function DatabaseStorageInspector() {
     setIsLoading(true)
     setError(null)
     try {
-      const token =
-        typeof window !== 'undefined'
-          ? sessionStorage.getItem('gotall_admin_token') || 'GoTall@Admin2026'
-          : 'GoTall@Admin2026'
-
       const res = await fetch('/api/admin/storage-usage', {
-        headers: {
-          'x-admin-token': token,
-        },
+        credentials: 'include',
       })
 
       if (!res.ok) {

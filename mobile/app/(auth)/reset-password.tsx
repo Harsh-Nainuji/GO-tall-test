@@ -1,25 +1,31 @@
 import React, { useState } from 'react';
 import {
-  View,
-  Text,
-  TextInput,
-  TouchableOpacity,
-  StyleSheet,
   ActivityIndicator,
   KeyboardAvoidingView,
   Platform,
   ScrollView,
+  StyleSheet,
+  Text,
+  TextInput,
+  TouchableOpacity,
+  View,
 } from 'react-native';
+import { SafeAreaView } from 'react-native-safe-area-context';
+import { StatusBar } from 'expo-status-bar';
 import { LinearGradient } from 'expo-linear-gradient';
-import { Lock, Eye, EyeOff, ArrowLeft, CheckCircle2 } from 'lucide-react-native';
+import Animated, { useReducedMotion } from 'react-native-reanimated';
+import { CheckCircle2, ChevronLeft, Eye, EyeOff, Lock } from 'lucide-react-native';
 import { useRouter } from 'expo-router';
-import * as Haptics from 'expo-haptics';
-import GlassCard from '../../components/ui/GlassCard';
+import SkyRadialGlow from '../../components/sky/SkyRadialGlow';
 import { useAuthStore } from '../../store/authStore';
-import { colors, gradients } from '../../lib/theme';
+import { useSafeLayout } from '../../hooks/useSafeLayout';
+import { choreography, haptics } from '../../lib/animations';
+import { skyColors, skyFonts } from '../../lib/theme';
 
 export default function ResetPasswordScreen() {
   const router = useRouter();
+  const safeLayout = useSafeLayout();
+  const reduceMotion = useReducedMotion();
   const { updatePassword, isLoading, error, clearError } = useAuthStore();
 
   const [password, setPassword] = useState('');
@@ -41,151 +47,193 @@ export default function ResetPasswordScreen() {
       return;
     }
 
-    Haptics.selectionAsync().catch(() => {});
+    haptics.ctaPress();
     const res = await updatePassword(password);
-
     if (!res.success) {
       setLocalError(res.error || 'Password update failed.');
       return;
     }
 
     setIsSuccess(true);
-    Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success).catch(() => {});
+    haptics.success();
   };
 
   const displayedError = localError || error;
 
   return (
-    <LinearGradient colors={gradients.canvas} style={styles.container}>
-      <KeyboardAvoidingView
-        behavior={Platform.OS === 'ios' ? 'padding' : undefined}
-        style={styles.keyboardView}
-      >
-        <ScrollView contentContainerStyle={styles.scrollContent} showsVerticalScrollIndicator={false}>
-          <TouchableOpacity
-            onPress={() => router.back()}
-            style={styles.backButton}
-            hitSlop={{ top: 12, bottom: 12, left: 12, right: 12 }}
+    <View style={styles.container}>
+      <StatusBar style="dark" />
+      <SkyRadialGlow heightRatio={0.42} opacity={0.16} />
+      <SafeAreaView style={{ flex: 1 }} edges={['top', 'left', 'right']}>
+        <KeyboardAvoidingView
+          behavior={Platform.OS === 'ios' ? 'padding' : undefined}
+          style={{ flex: 1 }}
+        >
+          <ScrollView
+            contentContainerStyle={[
+              styles.scrollContent,
+              {
+                paddingHorizontal: safeLayout.horizontalPadding,
+                paddingBottom: safeLayout.bottomInset + 32,
+              },
+            ]}
+            showsVerticalScrollIndicator={false}
+            keyboardShouldPersistTaps="handled"
           >
-            <ArrowLeft size={20} color={colors.slate900} />
-          </TouchableOpacity>
-
-          <View style={styles.titleSection}>
-            <Text style={styles.title}>Set new password</Text>
-            <Text style={styles.subtitle}>Create a secure password for your account.</Text>
-          </View>
-
-          {displayedError && (
-            <View style={styles.errorBox}>
-              <Text style={styles.errorText}>{displayedError}</Text>
-            </View>
-          )}
-
-          {isSuccess ? (
-            <GlassCard style={styles.successCard}>
-              <CheckCircle2 size={36} color={colors.green600} />
-              <Text style={styles.successTitle}>Password updated</Text>
-              <Text style={styles.successSubtitle}>
-                Your password has been changed. You can now sign in with your new password.
-              </Text>
+            <View style={styles.topRow}>
               <TouchableOpacity
-                onPress={() => router.replace('/(auth)/sign-in' as any)}
-                style={styles.submitBtn}
+                onPress={() => router.back()}
+                style={styles.iconBtn}
+                accessibilityRole="button"
               >
-                <Text style={styles.submitBtnText}>Sign In</Text>
+                <ChevronLeft size={20} color={skyColors.textNavy} />
               </TouchableOpacity>
-            </GlassCard>
-          ) : (
-            <GlassCard style={styles.formCard}>
-              <View style={styles.inputGroup}>
-                <Text style={styles.label}>New Password</Text>
-                <View style={styles.inputRow}>
-                  <Lock size={18} color={colors.slate400} />
-                  <TextInput
-                    value={password}
-                    onChangeText={setPassword}
-                    placeholder="At least 6 characters"
-                    placeholderTextColor={colors.slate400}
-                    secureTextEntry={!showPassword}
-                    style={styles.input}
-                  />
-                  <TouchableOpacity onPress={() => setShowPassword(!showPassword)}>
-                    {showPassword ? (
-                      <EyeOff size={18} color={colors.slate400} />
-                    ) : (
-                      <Eye size={18} color={colors.slate400} />
-                    )}
+              <Text style={styles.brandWordmark}>Tallgrame</Text>
+              <View style={{ width: 42 }} />
+            </View>
+
+            <Animated.View
+              entering={reduceMotion ? undefined : choreography.hero()}
+              style={styles.titleSection}
+            >
+              <Text style={styles.title}>Set new password</Text>
+              <Text style={styles.subtitle}>Create a secure password for your Tallgrame account.</Text>
+            </Animated.View>
+
+            {displayedError ? (
+              <View style={styles.errorBox}>
+                <Text style={styles.errorText}>{displayedError}</Text>
+              </View>
+            ) : null}
+
+            <Animated.View
+              entering={reduceMotion ? undefined : choreography.card(0)}
+              style={styles.card}
+            >
+              {isSuccess ? (
+                <View style={styles.successWrap}>
+                  <CheckCircle2 size={44} color="#10B981" />
+                  <Text style={styles.successTitle}>Password updated</Text>
+                  <Text style={styles.successSubtitle}>
+                    Your password has been changed. You can now sign in with your new password.
+                  </Text>
+                  <TouchableOpacity
+                    onPress={() => router.replace('/(auth)/sign-in' as any)}
+                    style={[styles.ctaWrapper, { width: '100%' }]}
+                  >
+                    <LinearGradient
+                      colors={['#158DF2', '#3AA4FA']}
+                      start={{ x: 0, y: 0 }}
+                      end={{ x: 1, y: 0 }}
+                      style={styles.ctaGradient}
+                    >
+                      <Text style={styles.ctaText}>Sign In</Text>
+                    </LinearGradient>
                   </TouchableOpacity>
                 </View>
-              </View>
+              ) : (
+                <>
+                  <View style={styles.inputGroup}>
+                    <Text style={styles.label}>New Password</Text>
+                    <View style={styles.inputRow}>
+                      <Lock size={18} color={skyColors.textSecondary} />
+                      <TextInput
+                        value={password}
+                        onChangeText={setPassword}
+                        placeholder="At least 6 characters"
+                        placeholderTextColor={skyColors.textTertiary}
+                        secureTextEntry={!showPassword}
+                        style={styles.input}
+                      />
+                      <TouchableOpacity onPress={() => setShowPassword(!showPassword)}>
+                        {showPassword ? (
+                          <EyeOff size={18} color={skyColors.textSecondary} />
+                        ) : (
+                          <Eye size={18} color={skyColors.textSecondary} />
+                        )}
+                      </TouchableOpacity>
+                    </View>
+                  </View>
 
-              <View style={styles.inputGroup}>
-                <Text style={styles.label}>Confirm New Password</Text>
-                <View style={styles.inputRow}>
-                  <Lock size={18} color={colors.slate400} />
-                  <TextInput
-                    value={confirmPassword}
-                    onChangeText={setConfirmPassword}
-                    placeholder="Repeat new password"
-                    placeholderTextColor={colors.slate400}
-                    secureTextEntry={!showPassword}
-                    style={styles.input}
-                  />
-                </View>
-              </View>
+                  <View style={styles.inputGroup}>
+                    <Text style={styles.label}>Confirm New Password</Text>
+                    <View style={styles.inputRow}>
+                      <Lock size={18} color={skyColors.textSecondary} />
+                      <TextInput
+                        value={confirmPassword}
+                        onChangeText={setConfirmPassword}
+                        placeholder="Repeat new password"
+                        placeholderTextColor={skyColors.textTertiary}
+                        secureTextEntry={!showPassword}
+                        style={styles.input}
+                      />
+                    </View>
+                  </View>
 
-              <TouchableOpacity
-                onPress={handleUpdate}
-                disabled={isLoading}
-                style={[styles.submitBtn, isLoading && styles.submitBtnDisabled]}
-                activeOpacity={0.8}
-              >
-                {isLoading ? (
-                  <ActivityIndicator size="small" color="#FFFFFF" />
-                ) : (
-                  <Text style={styles.submitBtnText}>Update Password</Text>
-                )}
-              </TouchableOpacity>
-            </GlassCard>
-          )}
-        </ScrollView>
-      </KeyboardAvoidingView>
-    </LinearGradient>
+                  <TouchableOpacity
+                    onPress={handleUpdate}
+                    disabled={isLoading}
+                    activeOpacity={0.86}
+                    style={styles.ctaWrapper}
+                  >
+                    <LinearGradient
+                      colors={['#158DF2', '#3AA4FA']}
+                      start={{ x: 0, y: 0 }}
+                      end={{ x: 1, y: 0 }}
+                      style={styles.ctaGradient}
+                    >
+                      {isLoading ? (
+                        <ActivityIndicator size="small" color="#FFFFFF" />
+                      ) : (
+                        <Text style={styles.ctaText}>Update Password</Text>
+                      )}
+                    </LinearGradient>
+                  </TouchableOpacity>
+                </>
+              )}
+            </Animated.View>
+          </ScrollView>
+        </KeyboardAvoidingView>
+      </SafeAreaView>
+    </View>
   );
 }
 
 const styles = StyleSheet.create({
-  container: {
-    flex: 1,
+  container: { flex: 1, backgroundColor: skyColors.bgApp },
+  scrollContent: { flexGrow: 1, paddingTop: 12 },
+  topRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    marginBottom: 28,
   },
-  keyboardView: {
-    flex: 1,
-  },
-  scrollContent: {
-    paddingHorizontal: 24,
-    paddingTop: 60,
-    paddingBottom: 40,
-  },
-  backButton: {
-    width: 40,
-    height: 40,
-    borderRadius: 20,
-    backgroundColor: 'rgba(255, 255, 255, 0.7)',
+  iconBtn: {
+    width: 42,
+    height: 42,
+    borderRadius: 21,
+    backgroundColor: '#FFFFFF',
     alignItems: 'center',
     justifyContent: 'center',
-    marginBottom: 24,
+    borderWidth: 1,
+    borderColor: skyColors.borderInput,
   },
-  titleSection: {
-    marginBottom: 24,
+  brandWordmark: {
+    fontFamily: skyFonts.bold,
+    fontSize: 20,
+    color: skyColors.textNavy,
   },
+  titleSection: { marginBottom: 22 },
   title: {
+    fontFamily: skyFonts.bold,
     fontSize: 28,
-    fontWeight: '700',
-    color: colors.slate900,
+    color: skyColors.textNavy,
+    letterSpacing: -0.4,
   },
   subtitle: {
+    fontFamily: skyFonts.regular,
     fontSize: 14,
-    color: colors.slate600,
+    color: skyColors.textSecondary,
     marginTop: 6,
   },
   errorBox: {
@@ -194,74 +242,73 @@ const styles = StyleSheet.create({
     borderColor: '#FCA5A5',
     borderRadius: 14,
     padding: 12,
-    marginBottom: 16,
+    marginBottom: 14,
   },
   errorText: {
+    fontFamily: skyFonts.medium,
     fontSize: 13,
-    color: '#DC2626',
-    fontWeight: '500',
+    color: '#B91C1C',
   },
-  formCard: {
+  card: {
+    backgroundColor: '#FFFFFF',
+    borderRadius: 24,
     padding: 20,
-    gap: 16,
+    borderWidth: 1,
+    borderColor: skyColors.borderInput,
+    shadowColor: '#158DF2',
+    shadowOffset: { width: 0, height: 8 },
+    shadowOpacity: 0.08,
+    shadowRadius: 20,
+    elevation: 4,
   },
-  successCard: {
-    padding: 24,
-    alignItems: 'center',
-    gap: 12,
-  },
-  successTitle: {
-    fontSize: 18,
-    fontWeight: '700',
-    color: colors.slate900,
-    marginTop: 6,
-  },
-  successSubtitle: {
-    fontSize: 13,
-    color: colors.slate600,
-    textAlign: 'center',
-    lineHeight: 18,
-  },
-  inputGroup: {
-    gap: 6,
-  },
+  inputGroup: { marginBottom: 14 },
   label: {
-    fontSize: 12,
-    fontWeight: '600',
-    color: colors.slate600,
+    fontFamily: skyFonts.semiBold,
+    fontSize: 13,
+    color: skyColors.textNavy,
+    marginBottom: 6,
   },
   inputRow: {
     flexDirection: 'row',
     alignItems: 'center',
-    backgroundColor: '#FFFFFF',
-    borderWidth: 1,
-    borderColor: '#E2E8F0',
+    gap: 10,
+    backgroundColor: '#F3F8FF',
+    borderWidth: 1.5,
+    borderColor: '#DCE7F5',
     borderRadius: 14,
     paddingHorizontal: 14,
-    paddingVertical: 12,
-    gap: 10,
+    height: 50,
   },
   input: {
     flex: 1,
-    fontSize: 14,
-    color: colors.slate900,
-    padding: 0,
+    fontFamily: skyFonts.regular,
+    fontSize: 15,
+    color: skyColors.textNavy,
   },
-  submitBtn: {
-    backgroundColor: colors.blue600,
-    borderRadius: 16,
-    paddingVertical: 14,
-    width: '100%',
+  ctaWrapper: { borderRadius: 999, overflow: 'hidden', marginTop: 6 },
+  ctaGradient: {
+    height: 52,
+    borderRadius: 999,
     alignItems: 'center',
     justifyContent: 'center',
-    marginTop: 8,
   },
-  submitBtnDisabled: {
-    backgroundColor: colors.slate400,
-  },
-  submitBtnText: {
+  ctaText: {
+    fontFamily: skyFonts.bold,
     fontSize: 15,
-    fontWeight: '700',
     color: '#FFFFFF',
+  },
+  successWrap: { alignItems: 'center', gap: 12, paddingVertical: 8 },
+  successTitle: {
+    fontFamily: skyFonts.bold,
+    fontSize: 20,
+    color: skyColors.textNavy,
+  },
+  successSubtitle: {
+    fontFamily: skyFonts.regular,
+    fontSize: 13.5,
+    color: skyColors.textSecondary,
+    textAlign: 'center',
+    lineHeight: 20,
+    marginBottom: 6,
   },
 });

@@ -37,7 +37,7 @@ function normalizeAdminTier(
 export async function GET(request: Request) {
   if (!verifyAdminApiToken(request)) {
     return NextResponse.json(
-      { error: 'Unauthorized: Invalid or missing x-admin-token header' },
+      { error: 'Unauthorized: Admin session required' },
       { status: 401 }
     )
   }
@@ -61,6 +61,7 @@ export async function GET(request: Request) {
           id: String(s.id),
           title: s.title,
           category: s.category || 'Height Growth',
+          tag: s.tag || 'Axial Traction',
           targetZone: s.target_zone || 'Lumbar Decompression',
           durationSeconds: Number(s.duration_seconds) || 60,
           intensity: s.intensity || 'Beginner',
@@ -246,6 +247,27 @@ export async function GET(request: Request) {
       results.users = Array.from(userMap.values())
     }
 
+    // AI Prompt Chips
+    if (!entity || entity === 'ai_chips') {
+      const { data: chipsData } = await supabase
+        .from('ai_prompt_chips')
+        .select('*')
+        .order('sort_order', { ascending: true })
+
+      if (chipsData && Array.isArray(chipsData)) {
+        results.aiChips = chipsData.map((c: any) => ({
+          id: String(c.id),
+          label: c.label,
+          category: c.category || 'Biometrics',
+          prompt: c.prompt,
+          presetResponse: c.preset_response,
+          clicksCount: Number(c.clicks_count) || 0,
+          active: c.active !== false,
+          order: Number(c.sort_order) || 1,
+        }))
+      }
+    }
+
     // Subscription Plans
     if (!entity || entity === 'plans') {
       const { data } = await supabase
@@ -313,7 +335,7 @@ export async function GET(request: Request) {
 export async function POST(request: Request) {
   if (!verifyAdminApiToken(request)) {
     return NextResponse.json(
-      { error: 'Unauthorized: Invalid or missing x-admin-token header' },
+      { error: 'Unauthorized: Admin session required' },
       { status: 401 }
     )
   }
@@ -461,6 +483,21 @@ export async function POST(request: Request) {
 
       const { error } = await supabase.from('profiles').upsert(rows, { onConflict: 'id' })
       if (error) throw error
+    } else if (entity === 'ai_chips') {
+      const rows = items.map((c: any, idx: number) => ({
+        id: String(c.id || `chip-${idx + 1}`),
+        label: String(c.label || '').trim(),
+        category: String(c.category || 'Biometrics'),
+        prompt: String(c.prompt || '').trim(),
+        preset_response: String(c.presetResponse || '').trim(),
+        clicks_count: Number(c.clicksCount) || 0,
+        active: c.active !== false,
+        sort_order: Number(c.order) || idx + 1,
+        updated_at: new Date().toISOString(),
+      }))
+
+      const { error } = await supabase.from('ai_prompt_chips').upsert(rows, { onConflict: 'id' })
+      if (error) throw error
     }
 
     return NextResponse.json({ success: true, count: items.length })
@@ -474,7 +511,7 @@ export async function POST(request: Request) {
 export async function DELETE(request: Request) {
   if (!verifyAdminApiToken(request)) {
     return NextResponse.json(
-      { error: 'Unauthorized: Invalid or missing x-admin-token header' },
+      { error: 'Unauthorized: Admin session required' },
       { status: 401 }
     )
   }
@@ -509,6 +546,12 @@ export async function DELETE(request: Request) {
         break
       case 'badges':
         tableName = 'achievements'
+        break
+      case 'ai_chips':
+        tableName = 'ai_prompt_chips'
+        break
+      case 'plans':
+        tableName = 'subscription_plans'
         break
       case 'users': {
         // Cascade delete all child records and auth user

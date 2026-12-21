@@ -116,6 +116,7 @@ export default function PaywallScreen() {
   }, [pendingRegistration, user]);
 
   React.useEffect(() => {
+    useAppStore.getState().fetchLiveContent().catch(() => {});
     initRevenueCat()
       .then(() => getRevenueCatOfferings())
       .then((offering) => {
@@ -126,17 +127,54 @@ export default function PaywallScreen() {
       .catch(() => {});
   }, []);
 
+  const liveCatalogPlans = useAppStore((state) => state.liveCatalogPlans);
+
   const getTierPricing = () => {
+    const matchPlan = (intervalKey: string) =>
+      liveCatalogPlans?.find((p) => p.interval === intervalKey || p.id.includes(intervalKey));
+
     switch (tier) {
-      case 'annual':
-        return { id: 'plan_pro_annual', name: 'Tallgrame Pro Annual', display: '$59.99', monthlyEquivalent: '$4.99/mo', chats: '50 chats/day' };
-      case 'lifetime':
-        return { id: 'plan_lifetime', name: 'Tallgrame Lifetime VIP', display: '$149.99', monthlyEquivalent: 'One-time', chats: '100 chats/day' };
-      case 'free':
-        return { id: 'plan_free', name: 'Free Starter', display: '$0', monthlyEquivalent: 'Forever', chats: '5 chats/day' };
+      case 'annual': {
+        const lp = matchPlan('yearly');
+        return {
+          id: lp?.id || 'plan_pro_annual',
+          name: lp?.name || 'Tallgrame Pro Annual',
+          display: lp && lp.priceUsd > 0 ? `$${lp.priceUsd}` : '$59.99',
+          monthlyEquivalent: lp && lp.priceUsd > 0 ? `$${(lp.priceUsd / 12).toFixed(2)}/mo` : '$4.99/mo',
+          chats: lp ? `${lp.aiChatDailyLimit === -1 ? 'Unlimited' : lp.aiChatDailyLimit} chats/day` : '50 chats/day',
+        };
+      }
+      case 'lifetime': {
+        const lp = matchPlan('lifetime');
+        return {
+          id: lp?.id || 'plan_lifetime',
+          name: lp?.name || 'Tallgrame Lifetime VIP',
+          display: lp && lp.priceUsd > 0 ? `$${lp.priceUsd}` : '$149.99',
+          monthlyEquivalent: 'One-time',
+          chats: lp ? `${lp.aiChatDailyLimit === -1 ? 'Unlimited' : lp.aiChatDailyLimit} chats/day` : '100 chats/day',
+        };
+      }
+      case 'free': {
+        const lp = matchPlan('free');
+        return {
+          id: lp?.id || 'plan_free',
+          name: lp?.name || 'Free Starter',
+          display: '$0',
+          monthlyEquivalent: 'Forever',
+          chats: lp ? `${lp.aiChatDailyLimit} chats/day` : '5 chats/day',
+        };
+      }
       case 'monthly':
-      default:
-        return { id: 'plan_pro_monthly', name: 'Tallgrame Pro Monthly', display: '$9.99', monthlyEquivalent: '$9.99/mo', chats: '20 chats/day' };
+      default: {
+        const lp = matchPlan('monthly');
+        return {
+          id: lp?.id || 'plan_pro_monthly',
+          name: lp?.name || 'Tallgrame Pro Monthly',
+          display: lp && lp.priceUsd > 0 ? `$${lp.priceUsd}` : '$9.99',
+          monthlyEquivalent: lp && lp.priceUsd > 0 ? `$${lp.priceUsd}/mo` : '$9.99/mo',
+          chats: lp ? `${lp.aiChatDailyLimit === -1 ? 'Unlimited' : lp.aiChatDailyLimit} chats/day` : '20 chats/day',
+        };
+      }
     }
   };
 

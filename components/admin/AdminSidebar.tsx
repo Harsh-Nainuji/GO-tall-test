@@ -14,6 +14,7 @@ import {
   Plus,
   CreditCard,
   DollarSign,
+  Bot,
 } from 'lucide-react'
 
 export type AdminTab =
@@ -21,6 +22,7 @@ export type AdminTab =
   | 'stretches'
   | 'nutrition'
   | 'badges'
+  | 'ai_prompts'
   | 'plans'
   | 'revenue'
   | 'users'
@@ -32,6 +34,7 @@ interface AdminSidebarProps {
   badgesCount: number
   stretchesCount: number
   foodsCount: number
+  pendingFoodsCount?: number
   usersCount: number
   aiChipsCount: number
   plansCount?: number
@@ -46,6 +49,7 @@ export function AdminSidebar({
   badgesCount,
   stretchesCount,
   foodsCount,
+  pendingFoodsCount = 0,
   usersCount,
   aiChipsCount,
   plansCount = 4,
@@ -73,10 +77,12 @@ export function AdminSidebar({
     {
       id: 'nutrition' as AdminTab,
       label: 'Clinical Nutrition',
-      sublabel: 'Macronutrients & Bone Mineral Matrix',
+      sublabel: pendingFoodsCount > 0 ? `${pendingFoodsCount} pending community review` : 'Macronutrients & Bone Mineral Matrix',
       icon: Utensils,
-      countBadge: String(foodsCount),
-      badgeColor: 'bg-emerald-500/15 text-emerald-300 border-emerald-500/30',
+      countBadge: pendingFoodsCount > 0 ? `${pendingFoodsCount} new` : String(foodsCount),
+      badgeColor: pendingFoodsCount > 0
+        ? 'bg-amber-500/20 text-amber-300 border-amber-500/40'
+        : 'bg-emerald-500/15 text-emerald-300 border-emerald-500/30',
     },
     {
       id: 'badges' as AdminTab,
@@ -85,6 +91,14 @@ export function AdminSidebar({
       icon: Award,
       countBadge: String(badgesCount),
       badgeColor: 'bg-amber-500/15 text-amber-300 border-amber-500/30',
+    },
+    {
+      id: 'ai_prompts' as AdminTab,
+      label: 'AI Coach Prompts',
+      sublabel: 'Live Quick-Prompt Chips Matrix',
+      icon: Bot,
+      countBadge: String(aiChipsCount),
+      badgeColor: 'bg-sky-500/15 text-sky-300 border-sky-500/30',
     },
     {
       id: 'plans' as AdminTab,
@@ -131,7 +145,7 @@ export function AdminSidebar({
           <div>
             <div className="flex items-center gap-2">
               <span className="font-extrabold text-base text-slate-100 tracking-tight">
-                GoTall Admin
+                Tallgrame Admin
               </span>
               <span className="px-1.5 py-0.5 rounded-md bg-cyan-500/10 border border-cyan-400/25 text-[9.5px] font-extrabold text-cyan-300 uppercase tracking-wider">
                 PRO

@@ -4,6 +4,10 @@ docs
 IMP_DOCS
 IMP_DOCS/
 
+# Designer HTML reference folder (do not push to GitHub)
+tallgram Desgin/
+tallgram Desgin
+
 # Environment variables & secrets (comprehensive coverage)
 .env
 .env*

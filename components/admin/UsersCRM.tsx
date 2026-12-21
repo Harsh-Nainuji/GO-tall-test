@@ -16,7 +16,7 @@ import {
 } from 'lucide-react'
 import { UserBiometricProfile } from '@/lib/admin-store'
 import { ADMIN_COPY } from '@/lib/admin-copy'
-import { getClientAdminHeaders } from '@/lib/admin-auth'
+import { getClientAdminHeaders } from '@/lib/admin-auth-client'
 
 interface UsersCRMProps {
   users: UserBiometricProfile[]

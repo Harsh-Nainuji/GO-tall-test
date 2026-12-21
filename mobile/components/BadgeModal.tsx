@@ -37,6 +37,7 @@ export default function BadgeModal({
       onClose={onClose}
       title={badge.title}
       subtitle={`${badge.tier.toUpperCase()} Milestone`}
+      variant="sky"
     >
       <View style={styles.container}>
         {/* Badge Icon or Image */}

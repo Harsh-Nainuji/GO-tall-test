@@ -1,6 +1,7 @@
 import React from 'react';
-import { StyleProp, ViewStyle } from 'react-native';
-import GoTallBackground from './GoTallBackground';
+import { StyleProp, StyleSheet, View, ViewStyle } from 'react-native';
+import SkyRadialGlow from './sky/SkyRadialGlow';
+import { skyColors } from '../lib/theme';
 
 interface GlassBackgroundCanvasProps {
   children?: React.ReactNode;
@@ -10,22 +11,25 @@ interface GlassBackgroundCanvasProps {
 }
 
 /**
- * GoTall Master Background Canvas
- * Fully updated to the Apple-inspired luminous ambient canvas:
- * - Soft canvas with dynamic gender palette:
- *   - Female: Lavender with #B28EF0 ambient glow
- *   - Male: High-saturation Royal Cobalt #1D4ED8 ambient glow
- * - Subtle line-art motivational wallpaper pattern
+ * Tallgrame Master Sky-Blue Background Canvas
+ * Unifies all onboarding, reveal, details, paywall, and workout category screens
+ * with the #F3F8FF sky canvas and soft top radial glow.
  */
 export default function GlassBackgroundCanvas({
   children,
   style,
-  variant = 'pattern',
-  gender,
 }: GlassBackgroundCanvasProps) {
   return (
-    <GoTallBackground style={style} variant={variant} gender={gender}>
+    <View style={[styles.container, style]}>
+      <SkyRadialGlow heightRatio={0.42} opacity={0.16} />
       {children}
-    </GoTallBackground>
+    </View>
   );
 }
+
+const styles = StyleSheet.create({
+  container: {
+    flex: 1,
+    backgroundColor: skyColors.bgApp,
+  },
+});

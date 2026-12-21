@@ -1,8 +1,8 @@
 import React, { useEffect, useMemo } from 'react';
 import { Tabs, useRouter } from 'expo-router';
-import { Home, Apple, BedDouble, AlignJustify, ListTodo, User } from 'lucide-react-native';
 import { useAppStore } from '../../lib/store';
 import { resolvePlanEntitlements } from '../../lib/entitlements';
+import FloatingBottomNav from '../../components/ui/FloatingBottomNav';
 
 export default function TabLayout() {
   const router = useRouter();
@@ -13,7 +13,7 @@ export default function TabLayout() {
   const liveCatalogPlans = useAppStore((state) => state.liveCatalogPlans);
   const hasHydrated = useAppStore((state) => state.hasHydrated);
 
-  const entitlements = useMemo(() => {
+  useMemo(() => {
     return resolvePlanEntitlements(activePlanId, isPremium, subscriptionTier, liveCatalogPlans);
   }, [activePlanId, isPremium, subscriptionTier, liveCatalogPlans]);
 
@@ -23,97 +23,28 @@ export default function TabLayout() {
     if (hasHydrated && !isLoggedIn) {
       router.replace('/');
     }
-  }, [hasHydrated, user?.isLoggedIn, user?.email, user?.id]);
+  }, [hasHydrated, user?.isLoggedIn, user?.email, user?.id, router]);
 
   return (
     <Tabs
+      tabBar={(props) => <FloatingBottomNav {...props} />}
       screenOptions={{
         headerShown: false,
-        tabBarActiveTintColor: '#2563EB',
-        tabBarInactiveTintColor: '#94A3B8',
-        tabBarStyle: {
-          height: 68,
-          paddingBottom: 10,
-          paddingTop: 8,
-          backgroundColor: '#FFFFFF',
-          borderTopWidth: 1,
-          borderTopColor: '#E2E8F0',
-          elevation: 4,
-          shadowColor: '#0F172A',
-          shadowOffset: { width: 0, height: -3 },
-          shadowOpacity: 0.04,
-          shadowRadius: 12,
-        },
-        tabBarLabelStyle: {
-          fontSize: 10.5,
-          fontWeight: '700',
-        },
       }}
     >
-      <Tabs.Screen
-        name="home"
-        options={{
-          title: 'Home',
-          tabBarIcon: ({ color, size }) => <Home color={color} size={size} strokeWidth={2.3} />,
-        }}
-      />
-      <Tabs.Screen
-        name="nutrition"
-        options={{
-          title: 'Nutrition',
-          tabBarIcon: ({ color, size }) => <Apple color={color} size={size} strokeWidth={2.3} />,
-          tabBarBadge: !entitlements.canAccessClinicalNutrition ? 'PRO' : undefined,
-          tabBarBadgeStyle: {
-            fontSize: 7.5,
-            fontWeight: '800',
-            backgroundColor: '#D97706',
-            color: '#FFFFFF',
-            minWidth: 26,
-            height: 14,
-            lineHeight: 14,
-            borderRadius: 7,
-          },
-        }}
-      />
-      <Tabs.Screen
-        name="sleep"
-        options={{
-          title: 'Sleep',
-          tabBarIcon: ({ color, size }) => <BedDouble color={color} size={size} strokeWidth={2.3} />,
-          tabBarBadge: !entitlements.canAccessSomatotropinSleepSync ? 'PRO' : undefined,
-          tabBarBadgeStyle: {
-            fontSize: 7.5,
-            fontWeight: '800',
-            backgroundColor: '#D97706',
-            color: '#FFFFFF',
-            minWidth: 26,
-            height: 14,
-            lineHeight: 14,
-            borderRadius: 7,
-          },
-        }}
-      />
-      <Tabs.Screen
-        name="stretches"
-        options={{
-          title: 'Stretches',
-          tabBarIcon: ({ color, size }) => <AlignJustify color={color} size={size} strokeWidth={2.3} />,
-        }}
-      />
-      <Tabs.Screen
-        name="todos"
-        options={{
-          title: 'To-Do',
-          tabBarIcon: ({ color, size }) => <ListTodo color={color} size={size} strokeWidth={2.3} />,
-        }}
-      />
-      <Tabs.Screen
-        name="profile"
-        options={{
-          title: 'Profile',
-          tabBarIcon: ({ color, size }) => <User color={color} size={size} strokeWidth={2.3} />,
-        }}
-      />
+      {/* 3 Primary Visible Tabs */}
+      <Tabs.Screen name="home" options={{ title: 'Home' }} />
+      <Tabs.Screen name="stretches" options={{ title: 'Grow' }} />
+      <Tabs.Screen name="ai-coach" options={{ title: 'AI Coach' }} />
+
+      {/* Hidden Grow Sub-Routes (kept registered for Expo Router web/native deep links; FloatingBottomNav renders only 3 visible tabs) */}
+      <Tabs.Screen name="nutrition" options={{ title: 'Nutrition', tabBarItemStyle: { display: 'none' } }} />
+      <Tabs.Screen name="sleep" options={{ title: 'Sleep', tabBarItemStyle: { display: 'none' } }} />
+      <Tabs.Screen name="hydration" options={{ title: 'Hydration', tabBarItemStyle: { display: 'none' } }} />
+      <Tabs.Screen name="todos" options={{ title: 'To-Do', tabBarItemStyle: { display: 'none' } }} />
+
+      {/* Canonical Hidden Profile Route (preserves /(tabs)/profile deep links) */}
+      <Tabs.Screen name="profile" options={{ title: 'Profile', tabBarItemStyle: { display: 'none' } }} />
     </Tabs>
   );
 }

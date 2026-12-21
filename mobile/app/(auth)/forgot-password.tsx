@@ -1,27 +1,31 @@
 import React, { useState } from 'react';
 import {
-  View,
-  Text,
-  TextInput,
-  TouchableOpacity,
-  StyleSheet,
   ActivityIndicator,
   KeyboardAvoidingView,
   Platform,
   ScrollView,
+  StyleSheet,
+  Text,
+  TextInput,
+  TouchableOpacity,
+  View,
 } from 'react-native';
+import { SafeAreaView } from 'react-native-safe-area-context';
+import { StatusBar } from 'expo-status-bar';
 import { LinearGradient } from 'expo-linear-gradient';
-import { Mail, ArrowLeft, CheckCircle2, Dna } from 'lucide-react-native';
+import Animated, { useReducedMotion } from 'react-native-reanimated';
+import { CheckCircle2, ChevronLeft, Mail } from 'lucide-react-native';
 import { useRouter } from 'expo-router';
-import * as Haptics from 'expo-haptics';
-import GlassCard from '../../components/ui/GlassCard';
+import SkyRadialGlow from '../../components/sky/SkyRadialGlow';
 import { useAuthStore } from '../../store/authStore';
-import { colors } from '../../lib/theme';
-
-const DARK_GRADIENT = ['#0F172A', '#1E293B', '#0F172A'] as const;
+import { useSafeLayout } from '../../hooks/useSafeLayout';
+import { choreography, haptics } from '../../lib/animations';
+import { skyColors, skyFonts } from '../../lib/theme';
 
 export default function ForgotPasswordScreen() {
   const router = useRouter();
+  const safeLayout = useSafeLayout();
+  const reduceMotion = useReducedMotion();
   const { sendPasswordReset, isLoading, error, clearError } = useAuthStore();
 
   const [email, setEmail] = useState('');
@@ -37,308 +41,273 @@ export default function ForgotPasswordScreen() {
       return;
     }
 
-    Haptics.selectionAsync().catch(() => {});
+    haptics.ctaPress();
     const res = await sendPasswordReset(email);
-
     if (!res.success) {
       setLocalError(res.error || 'Failed to send reset link.');
       return;
     }
 
     setIsSent(true);
-    Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success).catch(() => {});
+    haptics.success();
   };
 
   const displayedError = localError || error;
 
   return (
-    <LinearGradient colors={DARK_GRADIENT} style={styles.container}>
-      <KeyboardAvoidingView
-        behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
-        style={styles.keyboardView}
-      >
-        <ScrollView
-          contentContainerStyle={styles.scrollContent}
-          showsVerticalScrollIndicator={false}
-          keyboardShouldPersistTaps="handled"
+    <View style={styles.container}>
+      <StatusBar style="dark" />
+      <SkyRadialGlow heightRatio={0.42} opacity={0.16} />
+      <SafeAreaView style={{ flex: 1 }} edges={['top', 'left', 'right']}>
+        <KeyboardAvoidingView
+          behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
+          style={{ flex: 1 }}
         >
-          {/* Back button */}
-          <TouchableOpacity
-            onPress={() => router.back()}
-            style={styles.backButton}
-            hitSlop={{ top: 12, bottom: 12, left: 12, right: 12 }}
+          <ScrollView
+            contentContainerStyle={[
+              styles.scrollContent,
+              {
+                paddingHorizontal: safeLayout.horizontalPadding,
+                paddingBottom: safeLayout.bottomInset + 32,
+              },
+            ]}
+            showsVerticalScrollIndicator={false}
+            keyboardShouldPersistTaps="handled"
           >
-            <ArrowLeft size={20} color="#FFFFFF" />
-          </TouchableOpacity>
-
-          {/* Wordmark */}
-          <View style={styles.wordmarkSection}>
-            <View style={styles.dnaGlow}>
-              <LinearGradient
-                colors={['#38BDF8', '#2563EB']}
-                start={{ x: 0, y: 0 }}
-                end={{ x: 1, y: 1 }}
-                style={styles.dnaGradient}
+            <View style={styles.topRow}>
+              <TouchableOpacity
+                onPress={() => router.back()}
+                style={styles.iconBtn}
+                accessibilityRole="button"
               >
-                <Dna size={28} color="#FFFFFF" strokeWidth={2.2} />
-              </LinearGradient>
+                <ChevronLeft size={20} color={skyColors.textNavy} />
+              </TouchableOpacity>
+              <Text style={styles.brandWordmark}>Tallgrame</Text>
+              <View style={{ width: 42 }} />
             </View>
-            <Text style={styles.wordmark}>Tallgrame</Text>
-          </View>
 
-          <View style={styles.titleSection}>
-            <Text style={styles.title}>Reset password</Text>
-            <Text style={styles.subtitle}>
-              Enter your email to receive a reset link.{'\n'}
-              We'll send it via our connected Supabase auth service.
-            </Text>
-          </View>
-
-          {displayedError ? (
-            <View style={styles.errorBanner}>
-              <Text style={styles.errorBannerText}>{displayedError}</Text>
-            </View>
-          ) : null}
-
-          {isSent ? (
-            <GlassCard style={styles.successCard}>
-              <CheckCircle2 size={40} color="#34D399" />
-              <Text style={styles.successTitle}>Check your inbox</Text>
-              <Text style={styles.successSubtitle}>
-                We sent a password reset link to {email}. Tap the link to set a new password.
+            <Animated.View
+              entering={reduceMotion ? undefined : choreography.hero()}
+              style={styles.titleSection}
+            >
+              <Text style={styles.title}>Reset password</Text>
+              <Text style={styles.subtitle}>
+                Enter your registered email and we will send you a secure password reset link.
               </Text>
-              <TouchableOpacity
-                onPress={() => router.push('/(auth)/sign-in' as any)}
-                style={styles.ctaWrapper}
-              >
-                <LinearGradient
-                  colors={['#38BDF8', '#2563EB']}
-                  start={{ x: 0, y: 0 }}
-                  end={{ x: 1, y: 0 }}
-                  style={styles.ctaGradient}
-                >
-                  <Text style={styles.ctaText}>Return to Sign In</Text>
-                </LinearGradient>
-              </TouchableOpacity>
-            </GlassCard>
-          ) : (
-            <GlassCard style={styles.formCard}>
-              <View style={styles.inputGroup}>
-                <Text style={styles.label}>Email Address</Text>
-                <View style={styles.inputRow}>
-                  <Mail size={18} color="#64748B" />
-                  <TextInput
-                    value={email}
-                    onChangeText={setEmail}
-                    placeholder="Enter your registered email"
-                    placeholderTextColor="#64748B"
-                    keyboardType="email-address"
-                    autoCapitalize="none"
-                    style={styles.input}
-                  />
-                </View>
+            </Animated.View>
+
+            {displayedError ? (
+              <View style={styles.errorBanner}>
+                <Text style={styles.errorBannerText}>{displayedError}</Text>
               </View>
+            ) : null}
 
-              <TouchableOpacity
-                onPress={handleReset}
-                disabled={isLoading}
-                activeOpacity={0.85}
-                style={styles.ctaWrapper}
-              >
-                <LinearGradient
-                  colors={['#38BDF8', '#2563EB']}
-                  start={{ x: 0, y: 0 }}
-                  end={{ x: 1, y: 0 }}
-                  style={styles.ctaGradient}
-                >
-                  {isLoading ? (
-                    <ActivityIndicator size="small" color="#FFFFFF" />
-                  ) : (
-                    <Text style={styles.ctaText}>Send Reset Link</Text>
-                  )}
-                </LinearGradient>
+            <Animated.View
+              entering={reduceMotion ? undefined : choreography.card(0)}
+              style={styles.card}
+            >
+              {isSent ? (
+                <View style={styles.successWrap}>
+                  <CheckCircle2 size={44} color="#10B981" />
+                  <Text style={styles.successTitle}>Check your inbox</Text>
+                  <Text style={styles.successSubtitle}>
+                    We sent a password reset link to {email}. Tap the link to choose a new password.
+                  </Text>
+                  <TouchableOpacity
+                    onPress={() => router.push('/(auth)/sign-in' as any)}
+                    style={[styles.ctaWrapper, { width: '100%' }]}
+                    activeOpacity={0.86}
+                  >
+                    <LinearGradient
+                      colors={['#158DF2', '#3AA4FA']}
+                      start={{ x: 0, y: 0 }}
+                      end={{ x: 1, y: 0 }}
+                      style={styles.ctaGradient}
+                    >
+                      <Text style={styles.ctaText}>Return to Sign In</Text>
+                    </LinearGradient>
+                  </TouchableOpacity>
+                </View>
+              ) : (
+                <>
+                  <Text style={styles.label}>Email Address</Text>
+                  <View style={styles.inputRow}>
+                    <Mail size={18} color={skyColors.textSecondary} />
+                    <TextInput
+                      value={email}
+                      onChangeText={setEmail}
+                      placeholder="you@example.com"
+                      placeholderTextColor={skyColors.textTertiary}
+                      keyboardType="email-address"
+                      autoCapitalize="none"
+                      style={styles.input}
+                    />
+                  </View>
+
+                  <TouchableOpacity
+                    onPress={handleReset}
+                    disabled={isLoading}
+                    activeOpacity={0.86}
+                    style={styles.ctaWrapper}
+                  >
+                    <LinearGradient
+                      colors={['#158DF2', '#3AA4FA']}
+                      start={{ x: 0, y: 0 }}
+                      end={{ x: 1, y: 0 }}
+                      style={styles.ctaGradient}
+                    >
+                      {isLoading ? (
+                        <ActivityIndicator size="small" color="#FFFFFF" />
+                      ) : (
+                        <Text style={styles.ctaText}>Send Reset Link</Text>
+                      )}
+                    </LinearGradient>
+                  </TouchableOpacity>
+                </>
+              )}
+            </Animated.View>
+
+            <View style={styles.footerRow}>
+              <Text style={styles.footerText}>Remember your password?</Text>
+              <TouchableOpacity onPress={() => router.push('/(auth)/sign-in' as any)}>
+                <Text style={styles.footerLink}>Sign In</Text>
               </TouchableOpacity>
-            </GlassCard>
-          )}
-
-          <View style={styles.footerRow}>
-            <Text style={styles.footerText}>Remember your password?</Text>
-            <TouchableOpacity onPress={() => router.push('/(auth)/sign-in' as any)}>
-              <Text style={styles.footerLink}>Sign In</Text>
-            </TouchableOpacity>
-          </View>
-        </ScrollView>
-      </KeyboardAvoidingView>
-    </LinearGradient>
+            </View>
+          </ScrollView>
+        </KeyboardAvoidingView>
+      </SafeAreaView>
+    </View>
   );
 }
 
 const styles = StyleSheet.create({
-  container: {
-    flex: 1,
+  container: { flex: 1, backgroundColor: skyColors.bgApp },
+  scrollContent: { flexGrow: 1, paddingTop: 12 },
+  topRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    marginBottom: 28,
   },
-  keyboardView: {
-    flex: 1,
-  },
-  scrollContent: {
-    flexGrow: 1,
-    paddingHorizontal: 24,
-    paddingTop: 60,
-    paddingBottom: 48,
-  },
-  backButton: {
-    width: 40,
-    height: 40,
-    borderRadius: 20,
-    backgroundColor: 'rgba(255, 255, 255, 0.1)',
+  iconBtn: {
+    width: 42,
+    height: 42,
+    borderRadius: 21,
+    backgroundColor: '#FFFFFF',
     alignItems: 'center',
     justifyContent: 'center',
-    marginBottom: 24,
     borderWidth: 1,
-    borderColor: 'rgba(255, 255, 255, 0.15)',
+    borderColor: skyColors.borderInput,
   },
-  wordmarkSection: {
-    alignItems: 'center',
-    marginBottom: 24,
-    gap: 12,
+  brandWordmark: {
+    fontFamily: skyFonts.bold,
+    fontSize: 20,
+    color: skyColors.textNavy,
   },
-  dnaGlow: {
-    width: 60,
-    height: 60,
-    borderRadius: 20,
-    overflow: 'hidden',
-    shadowColor: '#38BDF8',
-    shadowOffset: { width: 0, height: 0 },
-    shadowOpacity: 0.7,
-    shadowRadius: 18,
-    elevation: 10,
-  },
-  dnaGradient: {
-    width: '100%',
-    height: '100%',
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  wordmark: {
-    fontSize: 30,
-    fontWeight: '900',
-    color: '#FFFFFF',
-    letterSpacing: -0.8,
-  },
-  titleSection: {
-    marginBottom: 20,
-  },
+  titleSection: { marginBottom: 22 },
   title: {
-    fontSize: 24,
-    fontWeight: '800',
-    color: '#FFFFFF',
+    fontFamily: skyFonts.bold,
+    fontSize: 28,
+    color: skyColors.textNavy,
     letterSpacing: -0.4,
   },
   subtitle: {
+    fontFamily: skyFonts.regular,
     fontSize: 14,
-    color: '#64748B',
-    marginTop: 8,
+    color: skyColors.textSecondary,
+    marginTop: 6,
     lineHeight: 20,
   },
   errorBanner: {
-    backgroundColor: 'rgba(220, 38, 38, 0.15)',
+    backgroundColor: '#FEE2E2',
     borderWidth: 1,
-    borderColor: 'rgba(252, 165, 165, 0.5)',
-    borderRadius: 12,
+    borderColor: '#FCA5A5',
+    borderRadius: 14,
     padding: 12,
-    marginBottom: 16,
+    marginBottom: 14,
   },
   errorBannerText: {
+    fontFamily: skyFonts.medium,
     fontSize: 13,
-    color: '#FCA5A5',
-    fontWeight: '600',
+    color: '#B91C1C',
   },
-  formCard: {
-    padding: 22,
-    gap: 16,
-    backgroundColor: 'rgba(255, 255, 255, 0.07)',
-    borderColor: 'rgba(255, 255, 255, 0.14)',
-  },
-  successCard: {
-    padding: 28,
-    alignItems: 'center',
-    gap: 12,
-    backgroundColor: 'rgba(255, 255, 255, 0.07)',
-    borderColor: 'rgba(255, 255, 255, 0.14)',
-  },
-  successTitle: {
-    fontSize: 20,
-    fontWeight: '800',
-    color: '#FFFFFF',
-    marginTop: 4,
-  },
-  successSubtitle: {
-    fontSize: 14,
-    color: '#94A3B8',
-    textAlign: 'center',
-    lineHeight: 20,
-  },
-  inputGroup: {
-    gap: 6,
+  card: {
+    backgroundColor: '#FFFFFF',
+    borderRadius: 24,
+    padding: 20,
+    borderWidth: 1,
+    borderColor: skyColors.borderInput,
+    shadowColor: '#158DF2',
+    shadowOffset: { width: 0, height: 8 },
+    shadowOpacity: 0.08,
+    shadowRadius: 20,
+    elevation: 4,
   },
   label: {
-    fontSize: 12,
-    fontWeight: '600',
-    color: '#94A3B8',
-    textTransform: 'uppercase',
-    letterSpacing: 0.5,
+    fontFamily: skyFonts.semiBold,
+    fontSize: 13,
+    color: skyColors.textNavy,
+    marginBottom: 6,
   },
   inputRow: {
     flexDirection: 'row',
     alignItems: 'center',
-    backgroundColor: 'rgba(255, 255, 255, 0.08)',
-    borderWidth: 1,
-    borderColor: 'rgba(255, 255, 255, 0.15)',
+    gap: 10,
+    backgroundColor: '#F3F8FF',
+    borderWidth: 1.5,
+    borderColor: '#DCE7F5',
     borderRadius: 14,
     paddingHorizontal: 14,
-    paddingVertical: 13,
-    gap: 10,
+    height: 50,
+    marginBottom: 18,
   },
   input: {
     flex: 1,
+    fontFamily: skyFonts.regular,
     fontSize: 15,
-    color: '#FFFFFF',
-    padding: 0,
+    color: skyColors.textNavy,
   },
-  ctaWrapper: {
-    borderRadius: 16,
-    overflow: 'hidden',
-    width: '100%',
-    shadowColor: '#2563EB',
-    shadowOffset: { width: 0, height: 6 },
-    shadowOpacity: 0.5,
-    shadowRadius: 14,
-    elevation: 8,
-  },
+  ctaWrapper: { borderRadius: 999, overflow: 'hidden' },
   ctaGradient: {
-    paddingVertical: 15,
+    height: 52,
+    borderRadius: 999,
     alignItems: 'center',
     justifyContent: 'center',
   },
   ctaText: {
+    fontFamily: skyFonts.bold,
     fontSize: 15,
-    fontWeight: '800',
     color: '#FFFFFF',
-    letterSpacing: 0.2,
+  },
+  successWrap: { alignItems: 'center', gap: 12, paddingVertical: 8 },
+  successTitle: {
+    fontFamily: skyFonts.bold,
+    fontSize: 20,
+    color: skyColors.textNavy,
+  },
+  successSubtitle: {
+    fontFamily: skyFonts.regular,
+    fontSize: 13.5,
+    color: skyColors.textSecondary,
+    textAlign: 'center',
+    lineHeight: 20,
+    marginBottom: 6,
   },
   footerRow: {
     flexDirection: 'row',
     justifyContent: 'center',
+    alignItems: 'center',
     gap: 6,
-    marginTop: 28,
+    marginTop: 22,
   },
   footerText: {
+    fontFamily: skyFonts.regular,
     fontSize: 14,
-    color: '#64748B',
+    color: skyColors.textSecondary,
   },
   footerLink: {
+    fontFamily: skyFonts.bold,
     fontSize: 14,
-    fontWeight: '800',
-    color: '#38BDF8',
+    color: skyColors.primaryBlue,
   },
 });

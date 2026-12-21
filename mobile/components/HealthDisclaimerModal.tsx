@@ -1,16 +1,9 @@
 import React, { useState } from 'react';
-import {
-  View,
-  Text,
-  StyleSheet,
-  TouchableOpacity,
-  ScrollView,
-  Modal,
-  Dimensions,
-} from 'react-native';
-import { ShieldAlert, AlertTriangle, CheckCircle2, ChevronRight, Activity, Lock } from 'lucide-react-native';
+import { Linking, Modal, ScrollView, StyleSheet, Text, TouchableOpacity, View, Dimensions } from 'react-native';
+import { ShieldAlert, AlertTriangle, CheckCircle2, ChevronRight, Activity, Lock, ExternalLink } from 'lucide-react-native';
 import * as Haptics from 'expo-haptics';
-import GlassCard from './ui/GlassCard';
+import { OFFICIAL_HEALTH_SOURCES } from '../lib/nutrition-targets';
+import { skyColors, skyFonts } from '../lib/theme';
 
 interface HealthDisclaimerModalProps {
   visible: boolean;
@@ -42,7 +35,7 @@ export default function HealthDisclaimerModal({
       onRequestClose={onClose}
     >
       <View style={styles.backdrop}>
-        <GlassCard style={styles.modalCard}>
+        <View style={styles.modalCard}>
           {/* Header */}
           <View style={styles.header}>
             <View style={styles.iconCircle}>
@@ -119,6 +112,27 @@ export default function HealthDisclaimerModal({
                 Your protocol will be calibrated once based on your personal diagnostic profile. To prevent token waste and ensure clinical progressive overload, arbitrary reshuffling is restricted. Progressive week-by-week completion is required.
               </Text>
             </View>
+
+            {/* Clause 6: Official Public Health References */}
+            <View style={[styles.clauseBox, { backgroundColor: '#EBF4FE', borderColor: '#CFE4FC' }]}>
+              <View style={styles.clauseHeader}>
+                <Activity size={15} color={skyColors.primaryBlue} />
+                <Text style={styles.clauseTitle}>6. Official Reference Sources</Text>
+              </View>
+              {OFFICIAL_HEALTH_SOURCES.map((src) => (
+                <TouchableOpacity
+                  key={src.metric}
+                  onPress={() => Linking.openURL(src.url).catch(() => {})}
+                  style={{ flexDirection: 'row', alignItems: 'center', gap: 6, paddingVertical: 4 }}
+                  activeOpacity={0.75}
+                >
+                  <ExternalLink size={12} color={skyColors.primaryBlue} />
+                  <Text style={{ fontSize: 11.5, color: skyColors.primaryBlue, fontFamily: skyFonts.semiBold, flex: 1 }}>
+                    {src.metric}: {src.source}
+                  </Text>
+                </TouchableOpacity>
+              ))}
+            </View>
           </ScrollView>
 
           {/* Interactive Checkbox */}
@@ -161,7 +175,7 @@ export default function HealthDisclaimerModal({
             </Text>
             <ChevronRight size={16} color="#FFFFFF" />
           </TouchableOpacity>
-        </GlassCard>
+        </View>
       </View>
     </Modal>
   );
@@ -172,7 +186,7 @@ const { height: SCREEN_HEIGHT } = Dimensions.get('window');
 const styles = StyleSheet.create({
   backdrop: {
     flex: 1,
-    backgroundColor: 'rgba(15, 23, 42, 0.75)',
+    backgroundColor: 'rgba(4, 30, 58, 0.45)',
     justifyContent: 'center',
     alignItems: 'center',
     paddingHorizontal: 16,
@@ -182,13 +196,13 @@ const styles = StyleSheet.create({
     width: '100%',
     maxHeight: SCREEN_HEIGHT * 0.85,
     padding: 20,
-    borderRadius: 24,
-    backgroundColor: 'rgba(255, 255, 255, 0.98)',
+    borderRadius: 28,
+    backgroundColor: '#FFFFFF',
     borderWidth: 1,
-    borderColor: 'rgba(255, 255, 255, 0.9)',
-    shadowColor: '#0F172A',
+    borderColor: '#E2EEFC',
+    shadowColor: '#158DF2',
     shadowOffset: { width: 0, height: 12 },
-    shadowOpacity: 0.25,
+    shadowOpacity: 0.16,
     shadowRadius: 24,
     elevation: 8,
   },

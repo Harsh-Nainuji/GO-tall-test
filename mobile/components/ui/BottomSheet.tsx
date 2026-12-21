@@ -21,7 +21,7 @@ import Animated, {
 } from 'react-native-reanimated';
 import { X } from 'lucide-react-native';
 import GlassCard from './GlassCard';
-import { colors } from '../../lib/theme';
+import { colors, skyColors, skyFonts, skyRadii, skyShadows } from '../../lib/theme';
 import { haptics } from '../../lib/animations';
 
 const { height: SCREEN_HEIGHT } = Dimensions.get('window');
@@ -37,6 +37,7 @@ export interface BottomSheetProps {
   scrollable?: boolean;
   footer?: React.ReactNode;
   testID?: string;
+  variant?: 'default' | 'sky';
 }
 
 export default function BottomSheet({
@@ -49,7 +50,9 @@ export default function BottomSheet({
   scrollable = true,
   footer,
   testID,
+  variant = 'default',
 }: BottomSheetProps) {
+  const isSky = variant === 'sky';
   const { height: windowHeight } = useWindowDimensions();
   const [keyboardHeight, setKeyboardHeight] = useState(0);
 
@@ -114,53 +117,122 @@ export default function BottomSheet({
         <Animated.View
           entering={SlideInDown.duration(350)}
           exiting={SlideOutDown.duration(280)}
-          style={[styles.sheetWrapper, { maxHeight: effectiveMaxHeight }]}
+          style={[
+            styles.sheetWrapper,
+            isSky && styles.skySheetWrapper,
+            { maxHeight: effectiveMaxHeight },
+          ]}
         >
-          <GlassCard style={[styles.sheetCard, { maxHeight: effectiveMaxHeight }]}>
-            {/* Header */}
-            {(title || showCloseButton) && (
-              <View style={styles.header}>
-                <View style={styles.headerTextWrapper}>
-                  {title ? <Text style={styles.title}>{title}</Text> : null}
-                  {subtitle ? <Text style={styles.subtitle}>{subtitle}</Text> : null}
+          {isSky ? (
+            <View
+              style={[
+                styles.skySheetCard,
+                { maxHeight: effectiveMaxHeight },
+              ]}
+            >
+              {/* Header */}
+              {(title || showCloseButton) && (
+                <View style={[styles.header, styles.skyHeader]}>
+                  <View style={styles.skyHeadSpacer} />
+                  <View style={[styles.headerTextWrapper, styles.skyHeaderTextWrapper]}>
+                    {title ? (
+                      <Text style={[styles.title, styles.skyTitle]}>{title}</Text>
+                    ) : null}
+                    {subtitle ? (
+                      <Text style={[styles.subtitle, styles.skySubtitle]}>{subtitle}</Text>
+                    ) : null}
+                  </View>
+
+                  {showCloseButton && (
+                    <TouchableOpacity
+                      onPress={handleClose}
+                      hitSlop={{ top: 20, bottom: 20, left: 20, right: 20 }}
+                      style={[styles.closeButton, styles.skyCloseButton]}
+                      accessibilityLabel="Close dialog"
+                      accessibilityRole="button"
+                    >
+                      <X size={18} color={skyColors.textNavy} strokeWidth={2.4} />
+                    </TouchableOpacity>
+                  )}
                 </View>
+              )}
 
-                {showCloseButton && (
-                  <TouchableOpacity
-                    onPress={handleClose}
-                    hitSlop={{ top: 20, bottom: 20, left: 20, right: 20 }}
-                    style={styles.closeButton}
-                    accessibilityLabel="Close dialog"
-                    accessibilityRole="button"
-                  >
-                    <X size={20} color={colors.slate600} strokeWidth={2.4} />
-                  </TouchableOpacity>
-                )}
-              </View>
-            )}
+              {/* Body */}
+              {scrollable ? (
+                <ScrollView
+                  style={styles.scrollArea}
+                  contentContainerStyle={[
+                    styles.scrollContent,
+                    keyboardHeight > 0 ? { paddingBottom: 36 } : null,
+                  ]}
+                  showsVerticalScrollIndicator={true}
+                  nestedScrollEnabled={true}
+                  keyboardShouldPersistTaps="handled"
+                  automaticallyAdjustKeyboardInsets={true}
+                >
+                  {children}
+                </ScrollView>
+              ) : (
+                <View style={styles.staticContent}>{children}</View>
+              )}
 
-            {/* Body */}
-            {scrollable ? (
-              <ScrollView
-                style={styles.scrollArea}
-                contentContainerStyle={[
-                  styles.scrollContent,
-                  keyboardHeight > 0 ? { paddingBottom: 36 } : null,
-                ]}
-                showsVerticalScrollIndicator={true}
-                nestedScrollEnabled={true}
-                keyboardShouldPersistTaps="handled"
-                automaticallyAdjustKeyboardInsets={true}
-              >
-                {children}
-              </ScrollView>
-            ) : (
-              <View style={styles.staticContent}>{children}</View>
-            )}
+              {/* Optional persistent footer */}
+              {footer && (
+                <View style={[styles.footer, styles.skyFooter]}>{footer}</View>
+              )}
+            </View>
+          ) : (
+            <GlassCard
+              style={[
+                styles.sheetCard,
+                { maxHeight: effectiveMaxHeight },
+              ]}
+            >
+              {/* Header */}
+              {(title || showCloseButton) && (
+                <View style={styles.header}>
+                  <View style={styles.headerTextWrapper}>
+                    {title ? <Text style={styles.title}>{title}</Text> : null}
+                    {subtitle ? <Text style={styles.subtitle}>{subtitle}</Text> : null}
+                  </View>
 
-            {/* Optional persistent footer */}
-            {footer && <View style={styles.footer}>{footer}</View>}
-          </GlassCard>
+                  {showCloseButton && (
+                    <TouchableOpacity
+                      onPress={handleClose}
+                      hitSlop={{ top: 20, bottom: 20, left: 20, right: 20 }}
+                      style={styles.closeButton}
+                      accessibilityLabel="Close dialog"
+                      accessibilityRole="button"
+                    >
+                      <X size={20} color={colors.slate600} strokeWidth={2.4} />
+                    </TouchableOpacity>
+                  )}
+                </View>
+              )}
+
+              {/* Body */}
+              {scrollable ? (
+                <ScrollView
+                  style={styles.scrollArea}
+                  contentContainerStyle={[
+                    styles.scrollContent,
+                    keyboardHeight > 0 ? { paddingBottom: 36 } : null,
+                  ]}
+                  showsVerticalScrollIndicator={true}
+                  nestedScrollEnabled={true}
+                  keyboardShouldPersistTaps="handled"
+                  automaticallyAdjustKeyboardInsets={true}
+                >
+                  {children}
+                </ScrollView>
+              ) : (
+                <View style={styles.staticContent}>{children}</View>
+              )}
+
+              {/* Optional persistent footer */}
+              {footer && <View style={styles.footer}>{footer}</View>}
+            </GlassCard>
+          )}
         </Animated.View>
       </KeyboardAvoidingView>
     </Modal>
@@ -248,5 +320,55 @@ const styles = StyleSheet.create({
     borderTopWidth: StyleSheet.hairlineWidth,
     borderTopColor: colors.slate200,
     backgroundColor: 'rgba(255, 255, 255, 0.60)',
+  },
+  skySheetWrapper: {
+    paddingHorizontal: 0,
+    paddingBottom: 0,
+  },
+  skySheetCard: {
+    borderRadius: 0,
+    borderTopLeftRadius: skyRadii.sheet,
+    borderTopRightRadius: skyRadii.sheet,
+    borderBottomLeftRadius: 0,
+    borderBottomRightRadius: 0,
+    backgroundColor: skyColors.surfaceWhite,
+    borderWidth: 1,
+    borderColor: skyColors.borderSubtle,
+    ...skyShadows.nav,
+  },
+  skyHeadSpacer: {
+    width: 34,
+  },
+  skyHeader: {
+    borderBottomWidth: 0,
+    paddingTop: 20,
+    paddingBottom: 6,
+  },
+  skyHeaderTextWrapper: {
+    paddingRight: 0,
+    alignItems: 'center',
+  },
+  skyTitle: {
+    fontFamily: skyFonts.extraBold,
+    fontSize: 18,
+    color: skyColors.textNavy,
+    letterSpacing: -0.3,
+  },
+  skySubtitle: {
+    fontFamily: skyFonts.regular,
+    fontSize: 13,
+    color: skyColors.textSecondary,
+  },
+  skyCloseButton: {
+    width: 34,
+    height: 34,
+    borderRadius: 17,
+    backgroundColor: skyColors.bgApp,
+    borderWidth: 1,
+    borderColor: skyColors.borderSubtle,
+  },
+  skyFooter: {
+    borderTopColor: skyColors.borderSubtle,
+    backgroundColor: skyColors.surfaceWhite,
   },
 });

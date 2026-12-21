@@ -23,7 +23,7 @@ function getSupabaseServerClient() {
 export async function GET(request: Request) {
   if (!verifyAdminApiToken(request)) {
     return NextResponse.json(
-      { error: 'Unauthorized: Invalid or missing x-admin-token header' },
+      { error: 'Unauthorized: Admin session required' },
       { status: 401 }
     )
   }
@@ -33,6 +33,7 @@ export async function GET(request: Request) {
     const { data, error } = await supabase
       .from('meals')
       .select('*')
+      .is('user_id', null)
       .order('created_at', { ascending: false })
 
     if (error) {
@@ -44,6 +45,8 @@ export async function GET(request: Request) {
       id: m.id,
       name: m.name,
       servingSize: m.serving_size || '100g',
+      baseQuantity: Number(m.base_quantity) || 1,
+      unitLabel: m.unit_label || 'serving',
       category: m.category || 'High Protein',
       calories: Number(m.calories) || 0,
       protein: Number(m.protein) || 0,
@@ -53,6 +56,8 @@ export async function GET(request: Request) {
       zinc: Number(m.zinc ?? 0),
       vitaminD3: Number(m.vitamin_d3 ?? 0),
       clinicalRationale: m.clinical_rationale || '',
+      source: m.source || 'admin',
+      isVerified: m.is_verified !== false,
       active: m.active ?? true,
     }))
 
@@ -67,7 +72,7 @@ export async function GET(request: Request) {
 export async function POST(request: Request) {
   if (!verifyAdminApiToken(request)) {
     return NextResponse.json(
-      { error: 'Unauthorized: Invalid or missing x-admin-token header' },
+      { error: 'Unauthorized: Admin session required' },
       { status: 401 }
     )
   }
@@ -89,6 +94,8 @@ export async function POST(request: Request) {
       user_id: null, // System-level verified preset food
       name: String(f.name || '').trim(),
       serving_size: String(f.servingSize || '100g').trim(),
+      base_quantity: Math.max(0.1, Number(f.baseQuantity) || 1),
+      unit_label: String(f.unitLabel || 'serving').trim(),
       category: String(f.category || 'High Protein').trim(),
       calories: Math.round(Number(f.calories) || 0),
       protein: Number(f.protein) || 0,
@@ -98,6 +105,8 @@ export async function POST(request: Request) {
       zinc: Number(f.zinc) || 0,
       vitamin_d3: Math.round(Number(f.vitaminD3) || 0),
       clinical_rationale: String(f.clinicalRationale || '').trim(),
+      source: f.source || 'admin',
+      is_verified: typeof f.isVerified === 'boolean' ? f.isVerified : true,
       active: f.active !== false,
     }))
 
@@ -126,7 +135,7 @@ export async function POST(request: Request) {
 export async function DELETE(request: Request) {
   if (!verifyAdminApiToken(request)) {
     return NextResponse.json(
-      { error: 'Unauthorized: Invalid or missing x-admin-token header' },
+      { error: 'Unauthorized: Admin session required' },
       { status: 401 }
     )
   }

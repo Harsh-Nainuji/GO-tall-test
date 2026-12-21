@@ -1,92 +1,182 @@
-import React, { useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import {
-  View,
-  Text,
+  Platform,
+  Pressable,
   ScrollView,
   StyleSheet,
-  Dimensions,
+  Text,
   TouchableOpacity,
-  Image,
+  View,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
+import { StatusBar } from 'expo-status-bar';
 import { LinearGradient } from 'expo-linear-gradient';
-import * as Haptics from 'expo-haptics';
-import {
-  Flame,
-  Sparkles,
-  Activity,
-  CheckCircle2,
-  Bot,
-  Plus,
-  Zap,
-  TrendingUp,
-  Moon,
-  Dumbbell,
-  Apple,
-} from 'lucide-react-native';
-import Animated, { FadeInDown } from 'react-native-reanimated';
+import Svg, {
+  Circle,
+  Defs,
+  G,
+  Line,
+  LinearGradient as SvgLinearGradient,
+  Path,
+  Stop,
+} from 'react-native-svg';
+import Animated, {
+  useAnimatedProps,
+  useAnimatedStyle,
+  useReducedMotion,
+  useSharedValue,
+  withDelay,
+  withTiming,
+} from 'react-native-reanimated';
 import { useRouter } from 'expo-router';
 
 import { useAppStore, CLINICAL_STRETCHES, StretchExercise } from '../../lib/store';
+import { useWaterStore } from '../../store/waterStore';
 import { resolveDayWorkoutSession } from '../../lib/stretch-schedule';
-import { calculateTarget, cmToFtIn, formatMacro } from '../../lib/growth-calc';
-import { getAdvisorPersona } from '../../lib/advisorPersona';
-import GlassCard from '../../components/GlassCard';
-import GlassButton from '../../components/GlassButton';
-import GlassBackgroundCanvas from '../../components/GlassBackgroundCanvas';
-import CircularProgressRingGlass from '../../components/CircularProgressRingGlass';
-import BiometricRulerGlass from '../../components/BiometricRulerGlass';
-import BiologicalAvatarOrb from '../../components/BiologicalAvatarOrb';
-import AIChatModal from '../../components/AIChatModal';
-import FoodLogModal from '../../components/FoodLogModal';
-import StretchTimerModal from '../../components/StretchTimerModal';
+import { calculateTarget, cmToFtIn } from '../../lib/growth-calc';
+import { getLocalTodayDateStr } from '../../lib/dates';
+import { choreography, haptics } from '../../lib/animations';
+import { skyColors, skyFonts } from '../../lib/theme';
+
+import {
+  AnimatedNumber,
+  AnimatedSegmentedGauge,
+  AnimatedTrajectoryChart,
+  SpringPressable,
+} from '../../components/sky/ReactiveCharts';
+import SkyCard from '../../components/sky/SkyCard';
+import SkyRadialGlow from '../../components/sky/SkyRadialGlow';
+import {
+  ArrowRightIcon,
+  DropletGlyphIcon,
+  FlagIcon,
+  ForkKnifeGlyphIcon,
+  GearIcon,
+  GradCapIcon,
+  LockIcon,
+  MoonGlyphIcon,
+  ProfileIcon,
+  TrophyGlyphIcon,
+} from '../../components/sky/TallgramIcons';
+import { useSafeLayout } from '../../hooks/useSafeLayout';
 import BadgeModal from '../../components/BadgeModal';
 import AppSpotlightTour from '../../components/AppSpotlightTour';
-import WaterCard from '../../components/water/WaterCard';
+
+const AnimatedCircle = Animated.createAnimatedComponent(Circle);
+
+function formatSleepDuration(hours: number): string {
+  if (!hours || hours <= 0) return '0h 0m';
+  const totalMinutes = Math.round(hours * 60);
+  const h = Math.floor(totalMinutes / 60);
+  const m = totalMinutes % 60;
+  return `${h}h ${m}m`;
+}
+
+function formatNumber(n: number): string {
+  return Math.round(n).toLocaleString('en-US');
+}
+
+function AnimatedStatBar({
+  pct,
+  emptyLabel,
+  delayMs,
+  reduceMotion,
+}: {
+  pct: number;
+  emptyLabel: string;
+  delayMs: number;
+  reduceMotion: boolean;
+}) {
+  const clamped = Math.max(0, Math.min(100, Math.round(pct)));
+  const fillVal = useSharedValue(reduceMotion ? clamped : 0);
+
+  useEffect(() => {
+    if (reduceMotion) {
+      fillVal.value = clamped;
+    } else {
+      fillVal.value = withDelay(
+        delayMs,
+        withTiming(clamped, {
+          duration: choreography.barFillDuration,
+          easing: choreography.ease,
+        })
+      );
+    }
+  }, [clamped, delayMs, reduceMotion, fillVal]);
+
+  const fillStyle = useAnimatedStyle(() => ({
+    width: `${Math.max(clamped > 0 ? 18 : 0, fillVal.value)}%`,
+  }));
+
+  return (
+    <View style={styles.barTrack}>
+      {clamped > 0 ? (
+        <Animated.View style={[styles.barFillWrap, fillStyle]}>
+          <LinearGradient
+            colors={['#158DF2', '#3EA4FA']}
+            start={{ x: 0, y: 0.5 }}
+            end={{ x: 1, y: 0.5 }}
+            style={styles.barFillGradient}
+          >
+            <Text style={styles.barFillText} maxFontSizeMultiplier={1.2}>
+              {clamped}%
+            </Text>
+          </LinearGradient>
+        </Animated.View>
+      ) : (
+        <Text style={styles.barEmptyText} maxFontSizeMultiplier={1.2}>
+          {emptyLabel}
+        </Text>
+      )}
+    </View>
+  );
+}
 
 export default function HomeScreen() {
   const router = useRouter();
-  const quizData = useAppStore((state) => state.quizData);
-  const streakDays = useAppStore((state) => state.streakDays);
-  const completedStretches = useAppStore((state) => state.completedStretches);
-  const toggleStretch = useAppStore((state) => state.toggleStretch);
-  const meals = useAppStore((state) => state.meals);
-  const sleepLogs = useAppStore((state) => state.sleepLogs);
-  const sleepTargetHours = useAppStore((state) => state.sleepTargetHours);
-  const newlyUnlockedBadge = useAppStore((state) => state.newlyUnlockedBadge);
-  const clearNewlyUnlockedBadge = useAppStore((state) => state.clearNewlyUnlockedBadge);
-  const liveCatalogStretches = useAppStore((state) => state.liveCatalogStretches);
-  const weeklyPlan = useAppStore((state) => state.weeklyPlan);
-  const activePlanDay = useAppStore((state) => state.activePlanDay);
-  const hasSeenAppTour = useAppStore((state) => state.hasSeenAppTour);
-  const setHasSeenAppTour = useAppStore((state) => state.setHasSeenAppTour);
-  const user = useAppStore((state) => state.user);
-  const isPremium = useAppStore((state) => state.isPremium);
-  const hasHydrated = useAppStore((state) => state.hasHydrated);
+  const reduceMotion = useReducedMotion();
+  const safeLayout = useSafeLayout();
 
-  // Dynamic clinical advisor persona matching biological sex (Dr. Jack vs Dr. Sarah)
-  const persona = getAdvisorPersona(quizData?.gender);
+  const quizData = useAppStore((s) => s.quizData);
+  const streakDays = useAppStore((s) => s.streakDays);
+  const completedStretches = useAppStore((s) => s.completedStretches);
+  const meals = useAppStore((s) => s.meals);
+  const sleepLogs = useAppStore((s) => s.sleepLogs);
+  const sleepTargetHours = useAppStore((s) => s.sleepTargetHours);
+  const newlyUnlockedBadge = useAppStore((s) => s.newlyUnlockedBadge);
+  const clearNewlyUnlockedBadge = useAppStore((s) => s.clearNewlyUnlockedBadge);
+  const liveCatalogStretches = useAppStore((s) => s.liveCatalogStretches);
+  const weeklyPlan = useAppStore((s) => s.weeklyPlan);
+  const activePlanDay = useAppStore((s) => s.activePlanDay);
+  const hasSeenAppTour = useAppStore((s) => s.hasSeenAppTour);
+  const setHasSeenAppTour = useAppStore((s) => s.setHasSeenAppTour);
+  const user = useAppStore((s) => s.user);
+  const hasHydrated = useAppStore((s) => s.hasHydrated);
 
-  // Protected route guard: if user is not logged in, kick out to landing page
-  React.useEffect(() => {
+  const loadWaterToday = useWaterStore((s) => s.loadToday);
+  const todayWaterLogs = useWaterStore((s) => s.todayLogs);
+  const waterGoal = useWaterStore((s) => s.goal) || 2500;
+
+  const [isTourOpen, setIsTourOpen] = useState(false);
+
+  // Protected route guard (unchanged)
+  useEffect(() => {
     const isLoggedIn = Boolean(user?.isLoggedIn && (user?.id || user?.email));
     if (hasHydrated && !isLoggedIn) {
       router.replace('/');
     }
-  }, [hasHydrated, user?.isLoggedIn, user?.email, user?.id]);
+  }, [hasHydrated, user?.isLoggedIn, user?.email, user?.id, router]);
 
-  // Modal dialog states
-  const [isAiModalOpen, setIsAiModalOpen] = useState(false);
-  const [isFoodModalOpen, setIsFoodModalOpen] = useState(false);
-  const [selectedStretch, setSelectedStretch] = useState<StretchExercise | null>(null);
-  const [isTourOpen, setIsTourOpen] = useState(false);
+  // Refresh live cloud data on mount (unchanged)
+  useEffect(() => {
+    useAppStore.getState().fetchLiveContent().catch(() => { });
+    loadWaterToday().catch(() => { });
+  }, [loadWaterToday]);
 
-  // Auto-launch tutorial on first landing after onboarding
-  React.useEffect(() => {
+  // Auto-launch spotlight tour on first visit after onboarding
+  useEffect(() => {
     if (!hasSeenAppTour) {
-      const timer = setTimeout(() => {
-        setIsTourOpen(true);
-      }, 700);
+      const timer = setTimeout(() => setIsTourOpen(true), 700);
       return () => clearTimeout(timer);
     }
   }, [hasSeenAppTour]);
@@ -108,859 +198,697 @@ export default function HomeScreen() {
     dreamHeight: 182,
     activityLevel: 'Moderate Active',
   };
-  const result = calculateTarget(safeData);
 
-  // Biological Quota Computations (Real user data only)
-  const proteinLogged = Math.round(meals.reduce((sum, m) => sum + (Number(m.protein) || 0), 0) * 10) / 10;
-  const proteinTarget = 130;
-  const proteinPct = Math.min(100, Math.round((proteinLogged / proteinTarget) * 100));
+  const result = useMemo(() => calculateTarget(safeData), [safeData]);
+  const projectedHeightCm = result?.target || safeData.currentHeight + 6.2;
+  const projectedFtIn = cmToFtIn(projectedHeightCm).replace(/\s+/g, '');
 
-  const sleepTarget = sleepTargetHours || 8.5;
-  const latestSleep = sleepLogs.length > 0 ? sleepLogs[sleepLogs.length - 1].hours : 0;
-  const sleepHoursLogged = latestSleep;
-  const sleepPct = sleepTarget > 0 && sleepHoursLogged > 0 ? Math.min(100, Math.round((sleepHoursLogged / sleepTarget) * 100)) : 0;
+  // Accuracy & Goal Progress derived from existing profile data
+  const accuracyPct = useMemo(() => {
+    let score = 62;
+    if (quizData?.fatherHeight && quizData?.motherHeight) score += 15;
+    if (quizData?.age) score += 5;
+    if (quizData?.shoeSize) score += 5;
+    return Math.min(95, score);
+  }, [quizData]);
 
-  // Auto-fetch live exercise & meal updates from cloud on mount
-  React.useEffect(() => {
-    useAppStore.getState().fetchLiveContent().catch(() => {});
-  }, []);
+  const goalPct = useMemo(() => {
+    const startBaseline = Math.max(100, projectedHeightCm - 18);
+    const ratio = (safeData.currentHeight - startBaseline) / Math.max(1, projectedHeightCm - startBaseline);
+    return Math.max(10, Math.min(99, Math.round(ratio * 100)));
+  }, [safeData.currentHeight, projectedHeightCm]);
+
+  // Days until weekly height update (7-day rolling cycle)
+  const dayOfWeek = new Date().getDay();
+  const daysRemaining = Math.max(1, 7 - (dayOfWeek === 0 ? 6 : dayOfWeek));
+
+  // Real daily statistics
+  const todayStr = getLocalTodayDateStr();
+  const todayMeals = useMemo(
+    () => meals.filter((m) => m.date === todayStr || (!m.date && Boolean(m.time))),
+    [meals, todayStr]
+  );
+  const mealsCount = todayMeals.length;
+  const nutritionPct = Math.min(100, Math.round((mealsCount / 2) * 100));
+
+  const sleepTarget = sleepTargetHours || 8;
+  const latestSleepHours = sleepLogs.length > 0 ? sleepLogs[sleepLogs.length - 1].hours : 0;
+  const sleepPct =
+    sleepTarget > 0 && latestSleepHours > 0
+      ? Math.min(100, Math.round((latestSleepHours / sleepTarget) * 100))
+      : 0;
 
   const fallbackPool: StretchExercise[] =
-    liveCatalogStretches && liveCatalogStretches.length > 0 ? liveCatalogStretches : CLINICAL_STRETCHES;
-
+    liveCatalogStretches && liveCatalogStretches.length > 0
+      ? liveCatalogStretches
+      : CLINICAL_STRETCHES;
   const homeDaySession = resolveDayWorkoutSession(weeklyPlan, activePlanDay, fallbackPool);
-  const dailyRoutinePool: StretchExercise[] =
+  const dailyRoutinePool =
     homeDaySession.exercises.length > 0 ? homeDaySession.exercises : fallbackPool;
-
-  const stretchCount = completedStretches.length;
+  const stretchDone = completedStretches.length;
   const stretchTotal = Math.max(1, dailyRoutinePool.length);
-  const stretchPct = Math.min(100, Math.round((stretchCount / stretchTotal) * 100));
+  const stretchPct = Math.min(100, Math.round((stretchDone / stretchTotal) * 100));
+
+  const waterTotalMl = todayWaterLogs.reduce((sum, l) => sum + (l.amount_ml || 0), 0);
+  const waterPct = waterGoal > 0 ? Math.min(100, Math.round((waterTotalMl / waterGoal) * 100)) : 0;
+
+  // 8-Segment SVG Gauge animation (circumference = 515.22, 8 slots = 64.4px each: 45 dash + 19.4 gap)
+  const activeSegments = Math.max(1, Math.min(8, Math.round((accuracyPct / 100) * 8)));
+  const activeDashPattern = useMemo(() => {
+    const parts: string[] = [];
+    for (let i = 0; i < activeSegments; i++) {
+      parts.push('45', '19.4');
+    }
+    parts.push('520');
+    return parts.join(' ');
+  }, [activeSegments]);
+
+  const gaugeOpacity = useSharedValue(reduceMotion ? 1 : 0);
+  useEffect(() => {
+    gaugeOpacity.value = reduceMotion
+      ? 1
+      : withDelay(180, withTiming(1, { duration: choreography.ringSweepDuration, easing: choreography.ease }));
+  }, [reduceMotion, gaugeOpacity]);
+
+  const animatedGaugeProps = useAnimatedProps(() => ({
+    opacity: gaugeOpacity.value,
+  }));
+
+  const navigateWithHaptic = (path: string) => {
+    haptics.ctaPress();
+    router.push(path as any);
+  };
+
+  const statItems = [
+    {
+      key: 'sleep',
+      title: 'Sleep',
+      delta: sleepPct > 0 ? `+${Math.min(10, Math.round(sleepPct / 20))}%` : '+0%',
+      subtitle: `Hours Slept: ${formatSleepDuration(latestSleepHours)}`,
+      pct: sleepPct,
+      emptyLabel: 'Log tonight’s sleep to start',
+      route: '/(tabs)/sleep',
+      Glyph: MoonGlyphIcon,
+      accessibilityLabel: 'Open Sleep',
+    },
+    {
+      key: 'nutrition',
+      title: 'Nutrition',
+      delta: mealsCount > 0 ? `+${Math.min(10, mealsCount)}%` : '+0%',
+      subtitle: `Meals Logged: ${mealsCount}`,
+      pct: nutritionPct,
+      emptyLabel: 'Log a meal to start',
+      route: '/(tabs)/nutrition',
+      Glyph: ForkKnifeGlyphIcon,
+      accessibilityLabel: 'Open Nutrition',
+    },
+    {
+      key: 'stretches',
+      title: 'Stretches',
+      delta: stretchDone > 0 ? `+${Math.min(10, stretchDone)}%` : '+0%',
+      subtitle: `Exercises Completed: ${stretchDone}`,
+      pct: stretchPct,
+      emptyLabel: 'Complete a stretch to start',
+      route: '/(tabs)/stretches',
+      Glyph: TrophyGlyphIcon,
+      accessibilityLabel: 'Open Stretches',
+    },
+    {
+      key: 'hydration',
+      title: 'Hydration',
+      delta: waterPct >= 50 ? `+${Math.min(5, Math.round(waterPct / 25))}%` : '+0%',
+      subtitle: `Water Intake: ${formatNumber(waterTotalMl)} / ${formatNumber(waterGoal)} ml`,
+      pct: waterPct,
+      emptyLabel: 'Log water to start',
+      route: '/(tabs)/hydration',
+      Glyph: DropletGlyphIcon,
+      accessibilityLabel: 'Open Hydration',
+    },
+  ] as const;
 
   return (
-    <GlassBackgroundCanvas>
-      <SafeAreaView style={styles.safeArea}>
-        {/* Top Floating Glass Navigation Header */}
+    <View style={styles.root}>
+      <StatusBar style="dark" />
+      <SafeAreaView edges={['top', 'left', 'right']} style={styles.safeArea}>
+        {/* Top Header — matches index.html .top-bar */}
         <Animated.View
-          entering={FadeInDown.delay(50).springify()}
-          style={styles.headerContainer}
+          entering={reduceMotion ? undefined : choreography.header()}
+          style={styles.topBar}
         >
-          <View style={styles.headerLeft}>
-            <View style={styles.brandPill}>
-              <Image
-                source={require('../../assets/icon.png')}
-                style={{ width: 18, height: 18, borderRadius: 5 }}
-                resizeMode="cover"
-              />
-              <Text style={styles.brandText}>Tallgrame</Text>
-              <View style={styles.onlineDot} />
-            </View>
-          </View>
+          <TouchableOpacity
+            activeOpacity={0.8}
+            onPress={() => navigateWithHaptic('/(tabs)/profile')}
+            accessibilityRole="button"
+            accessibilityLabel="Profile"
+            style={styles.headerBtn}
+          >
+            <ProfileIcon size={20} color={skyColors.textNavy} />
+          </TouchableOpacity>
 
-          <View style={styles.headerRight}>
-            {/* Streak Counter Chip */}
-            <View style={styles.streakChip}>
-              <Flame size={14} color="#D97706" />
-              <Text style={styles.streakText}>{streakDays}d</Text>
-            </View>
+          <Text style={styles.brandName} maxFontSizeMultiplier={1.2}>
+            Tallgrame
+          </Text>
 
-            {/* Micro-interaction AI button */}
-            <GlassButton
-              onPress={() => setIsAiModalOpen(true)}
-              style={styles.aiHeaderBtn}
-            >
-              <Bot size={18} color="#FFFFFF" />
-            </GlassButton>
-          </View>
+          <TouchableOpacity
+            activeOpacity={0.8}
+            onPress={() => navigateWithHaptic('/settings')}
+            accessibilityRole="button"
+            accessibilityLabel="Settings"
+            style={styles.headerBtn}
+          >
+            <GearIcon size={20} color={skyColors.textNavy} />
+          </TouchableOpacity>
         </Animated.View>
 
         <ScrollView
-          contentContainerStyle={styles.scrollContent}
+          contentContainerStyle={[
+            styles.content,
+            {
+              paddingHorizontal: safeLayout.horizontalPadding,
+              paddingBottom: safeLayout.scrollBottomPadding,
+            },
+          ]}
           showsVerticalScrollIndicator={false}
         >
-          {/* Welcome & Floating Biological Avatar Orb Header */}
-          <Animated.View
-            entering={FadeInDown.delay(100).springify()}
-            style={styles.heroHeaderSection}
-          >
-            <View style={styles.welcomeTextColumn}>
-              <Text style={styles.subheadingText}>Biological Trajectory</Text>
-              <Text style={styles.headingText}>Epiphyseal Protocol</Text>
-              <View style={styles.statusPill}>
-                <Zap size={11} color="#16A34A" />
-                <Text style={styles.statusPillText}>Growth Plates Active</Text>
-              </View>
-            </View>
-
-            {/* 3D Animated Floating Biological Assistant Orb */}
-            <BiologicalAvatarOrb
-              size={68}
-              onPress={() => setIsAiModalOpen(true)}
-            />
-          </Animated.View>
-
-          {/* CARD 1: Tanner Stature Trajectory (Glass Card) */}
-          <Animated.View entering={FadeInDown.delay(200).springify()}>
-            <GlassCard style={styles.cardSpacing}>
-              <View style={styles.statureCardContent}>
-                <View style={styles.statureRow}>
-                  <View>
-                    <Text style={styles.metricLabel}>Current Stature</Text>
-                    <Text style={styles.metricValue}>
-                      {quizData ? `${quizData.currentHeight.toFixed(1)} cm` : 'Not Set'}
-                    </Text>
-                    <Text style={styles.metricSubvalue}>
-                      {quizData ? cmToFtIn(quizData.currentHeight) : 'Pending assessment'}
-                    </Text>
-                  </View>
-
-                  <View style={styles.alignEnd}>
-                    <Text style={[styles.metricLabel, styles.accentColor]}>
-                      Tanner Ceiling
-                    </Text>
-                    <Text style={[styles.metricValue, styles.accentColor]}>
-                      {quizData ? `${result.target.toFixed(1)} cm` : '-- cm'}
-                    </Text>
-                    <Text style={[styles.metricSubvalue, styles.accentSubcolor]}>
-                      {quizData ? cmToFtIn(result.target) : 'Calibrate to view'}
-                    </Text>
-                  </View>
-                </View>
-
-                {/* Potential Gain Bar */}
-                <View style={styles.gainBanner}>
-                  <View style={styles.gainBannerLeft}>
-                    <View style={styles.gainIconWrap}>
-                      <TrendingUp size={16} color="#2563EB" />
-                    </View>
-                    <View>
-                      <Text style={styles.gainTitle}>Epiphyseal Window Gain</Text>
-                      <Text style={styles.gainSubtitle}>
-                        {quizData ? `Range: ${result.rangeMin} – ${result.rangeMax} cm` : 'Run clinical quiz to calculate'}
-                      </Text>
-                    </View>
-                  </View>
-                  <View style={styles.gainBadge}>
-                    <Text style={styles.gainBadgeText}>
-                      {quizData ? `+${(result.target - quizData.currentHeight).toFixed(1)} cm` : '--'}
-                    </Text>
-                  </View>
-                </View>
-
-                {result.dreamWarning ? (
-                  <View style={styles.dreamWarningBox}>
-                    <Text style={styles.dreamWarningText}>{result.dreamWarning}</Text>
-                  </View>
-                ) : null}
-              </View>
-            </GlassCard>
-          </Animated.View>
-
-          {/* CARD 2: Biometric Ruler (High-Fidelity Scrollable Scale) */}
-          <Animated.View entering={FadeInDown.delay(300).springify()}>
-            <GlassCard style={styles.cardSpacing}>
-              <View style={styles.rulerCardHeader}>
-                <View>
-                  <Text style={styles.metricLabel}>Biometric Input Scale</Text>
-                  <Text style={styles.sectionTitle}>Precision Biometric Ruler</Text>
-                </View>
-                <View style={styles.liveIndicator}>
-                  <Text style={styles.liveIndicatorText}>60 FPS SYNC</Text>
-                </View>
-              </View>
-
-              <BiometricRulerGlass
-                min={120}
-                max={220}
-                initialValue={safeData.currentHeight ?? 175}
-                unit="cm"
-              />
-            </GlassCard>
-          </Animated.View>
-
-          {/* CARD 3: Circular Progress Rings (Hardware Accelerated SVG) */}
-          <Animated.View entering={FadeInDown.delay(400).springify()}>
-            <GlassCard style={styles.cardSpacing}>
-              <View style={styles.ringsHeader}>
-                <View>
-                  <Text style={styles.metricLabel}>Daily Biological Drivers</Text>
-                  <Text style={styles.sectionTitle}>Anabolic Quota Rings</Text>
-                </View>
-
-                <GlassButton
-                  onPress={() => setIsFoodModalOpen(true)}
-                  style={styles.logMealBtn}
-                >
-                  <Plus size={14} color="#2563EB" />
-                  <Text style={styles.logMealBtnText}>Log Meal</Text>
-                </GlassButton>
-              </View>
-
-              {/* 3 Circular SVG Progress Meters */}
-              <View style={styles.ringsRow}>
-                {/* Protein Meter */}
-                <CircularProgressRingGlass
-                  size={92}
-                  strokeWidth={8}
-                  percentage={proteinPct}
-                  color="#F97316"
-                  icon={<Apple size={20} color="#F97316" />}
-                  label="Protein"
-                  sublabel={`${formatMacro(proteinLogged)}g / ${proteinTarget}g`}
-                />
-
-                {/* Spinal Stretch Meter */}
-                <CircularProgressRingGlass
-                  size={92}
-                  strokeWidth={8}
-                  percentage={stretchPct}
-                  color="#16A34A"
-                  icon={<Dumbbell size={20} color="#16A34A" />}
-                  label="Stretches"
-                  sublabel={`${stretchCount}/${stretchTotal} done`}
-                />
-
-                {/* Sleep Somatotropin Meter */}
-                <CircularProgressRingGlass
-                  size={92}
-                  strokeWidth={8}
-                  percentage={sleepPct}
-                  color="#2563EB"
-                  icon={<Moon size={20} color="#2563EB" />}
-                  label="Sleep (hGH)"
-                  sublabel={`${sleepHoursLogged}h / ${sleepTarget}h`}
-                />
-              </View>
-            </GlassCard>
-          </Animated.View>
-
-          {/* CARD 3B: Spine Hydration Water Tracker */}
-          <Animated.View entering={FadeInDown.delay(450).springify()}>
-            <WaterCard />
-          </Animated.View>
-
-          {/* CARD 4: Targeted Spinal Decompression Routine */}
-          <Animated.View entering={FadeInDown.delay(500).springify()}>
-            <GlassCard style={styles.cardSpacing}>
-              <View style={styles.routineHeader}>
-                <View>
-                  <Text style={styles.metricLabel}>Spinal Intervertebral Decompression</Text>
-                  <Text style={styles.sectionTitle}>
-                    Daily Protocol ({stretchCount}/{stretchTotal})
-                  </Text>
-                </View>
-                <View style={styles.durationPill}>
-                  <Text style={styles.durationPillText}>30 min</Text>
-                </View>
-              </View>
-
-              <View style={styles.routineList}>
-                {dailyRoutinePool.slice(0, 3).map((stretch) => {
-                  const isDone = completedStretches.includes(stretch.id);
-                  return (
-                    <View
-                      key={stretch.id}
-                      style={[
-                        styles.routineItem,
-                        isDone ? styles.routineItemDone : styles.routineItemPending,
-                      ]}
-                    >
-                      <GlassButton
-                        onPress={() => setSelectedStretch(stretch)}
-                        style={styles.routineItemDetails}
-                      >
-                        <View style={styles.routineTitleRow}>
-                          <Text
-                            style={[
-                              styles.routineTitle,
-                              isDone && styles.routineTitleCrossed,
-                            ]}
-                          >
-                            {stretch.title}
-                          </Text>
-                          <View style={styles.secondsTag}>
-                            <Text style={styles.secondsTagText}>
-                              {stretch.durationSeconds}s
-                            </Text>
-                          </View>
-                        </View>
-                        <Text style={styles.routineBenefit} numberOfLines={1}>
-                          {stretch.clinicalBenefit}
-                        </Text>
-                      </GlassButton>
-
-                      {/* Micro-interaction Checkbox */}
-                      <GlassButton
-                        onPress={() => toggleStretch(stretch.id)}
-                        style={[
-                          styles.checkboxBtn,
-                          isDone ? styles.checkboxBtnDone : styles.checkboxBtnPending,
-                        ]}
-                      >
-                        <CheckCircle2
-                          size={18}
-                          color={isDone ? '#FFFFFF' : '#94A3B8'}
-                        />
-                      </GlassButton>
-                    </View>
-                  );
-                })}
-              </View>
-            </GlassCard>
-          </Animated.View>
-
-          {/* CARD 5: AI Pediatric Growth Advisor Banner */}
-          <Animated.View entering={FadeInDown.delay(600).springify()}>
-            <GlassButton
-              onPress={() => setIsAiModalOpen(true)}
-              style={styles.aiBannerWrapper}
+          {/* Hero Projected Height Card — exact index.html .hero-card */}
+          <Animated.View entering={reduceMotion ? undefined : choreography.hero()}>
+            <SkyCard
+              radius={28}
+              paddingTop={22}
+              paddingHorizontal={20}
+              paddingBottom={20}
+              innerStyle={styles.heroInner}
             >
-              <LinearGradient
-                colors={['#2563EB', '#3B82F6', '#4F46E5']}
-                start={{ x: 0, y: 0 }}
-                end={{ x: 1, y: 1 }}
-                style={StyleSheet.absoluteFill}
-              />
-              <View style={styles.aiBannerContent}>
-                <View style={styles.aiBannerLeft}>
-                  <View style={styles.aiTagRow}>
-                    <Sparkles size={13} color="#BFDBFE" />
-                    <Text style={styles.aiTagText}>Clinical Pediatric AI</Text>
-                  </View>
-                  <Text style={styles.aiQuote}>
-                    &ldquo;Maximize deep sleep between 10PM–2AM for peak Somatotropin release.&rdquo;
-                  </Text>
-                  <Text style={styles.aiActionText}>
-                    Tap to speak with {persona.name} →
-                  </Text>
-                </View>
-                <View style={styles.aiAvatarWrap}>
-                  <Image
-                    source={persona.avatar}
-                    style={{ width: 34, height: 34, borderRadius: 17 }}
-                    resizeMode="cover"
+              <SkyRadialGlow opacity={0.13} heightRatio={0.7} borderRadius={28} />
+
+              <Text style={styles.heroKicker}>Height update in</Text>
+
+              <View style={styles.updatePill}>
+                <LockIcon size={12} color={skyColors.primaryBlue} />
+                <Text style={styles.updatePillText}>
+                  {daysRemaining} {daysRemaining === 1 ? 'day' : 'days'} remaining
+                </Text>
+              </View>
+
+              {/* Live Reactive 8-Segment Circular Gauge */}
+              <AnimatedSegmentedGauge activeSegments={activeSegments} size={204}>
+                <Text style={styles.gaugeLabel}>Projected Height</Text>
+                <Text style={styles.gaugeHeight} maxFontSizeMultiplier={1.15}>
+                  {projectedFtIn}
+                </Text>
+                <View style={styles.accuracyRow}>
+                  <Text style={styles.accuracyLabel}>Accuracy</Text>
+                  <AnimatedNumber
+                    value={accuracyPct}
+                    suffix="%"
+                    duration={780}
+                    style={styles.accuracyVal}
                   />
                 </View>
-              </View>
-            </GlassButton>
+              </AnimatedSegmentedGauge>
+
+              <Text style={styles.disclaimerText}>
+                Estimated projection • Not a medical diagnosis
+              </Text>
+            </SkyCard>
           </Animated.View>
-        </ScrollView>
 
-        {/* Floating Advisor AI Summon Button - Dedicated Screen */}
-        <TouchableOpacity
-          style={styles.floatingAiFab}
-          onPress={() => {
-            Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium);
-            router.push('/chat' as any);
-          }}
-          activeOpacity={0.88}
-        >
-          <LinearGradient
-            colors={['#2563EB', '#1D4ED8', '#1E40AF']}
-            style={styles.floatingAiFabGradient}
+          {/* Primary Action CTA Pill — exact index.html .cta-pill */}
+          <Animated.View entering={reduceMotion ? undefined : choreography.cta()}>
+            <Pressable
+              onPress={() => {
+                haptics.ctaPress();
+                setIsTourOpen(true);
+              }}
+              accessibilityRole="button"
+              accessibilityLabel="How Do I Use The App?"
+              style={({ pressed }) => [
+                styles.ctaShadowHost,
+                pressed && styles.pressedScale,
+              ]}
+            >
+              <LinearGradient
+                colors={['#2B9BF7', '#158DF2']}
+                start={{ x: 0.5, y: 0 }}
+                end={{ x: 0.5, y: 1 }}
+                style={styles.ctaPill}
+              >
+                <GradCapIcon size={18} color="#FFFFFF" />
+                <Text style={styles.ctaText} maxFontSizeMultiplier={1.2}>
+                  How Do I Use The App?
+                </Text>
+              </LinearGradient>
+            </Pressable>
+          </Animated.View>
+
+          {/* Projected Height Graph Section */}
+          <Animated.View
+            entering={reduceMotion ? undefined : choreography.sectionHeader(0)}
+            style={styles.secHead}
           >
-            <Image
-              source={persona.avatar}
-              style={{ width: 22, height: 22, borderRadius: 11, borderWidth: 1, borderColor: '#FFFFFF' }}
-              resizeMode="cover"
-            />
-            <Text style={styles.floatingAiFabText}>Ask {persona.name}</Text>
-            <Sparkles size={14} color="#93C5FD" />
-          </LinearGradient>
-        </TouchableOpacity>
+            <Text style={styles.secTitle}>Projected Height</Text>
+            <View style={styles.secPill}>
+              <Text style={styles.secPillText}>
+                <Text style={styles.secPillBold}>{goalPct}%</Text> of goal done
+              </Text>
+            </View>
+          </Animated.View>
 
-        {/* Modal Panels */}
-        <AIChatModal
-          visible={isAiModalOpen}
-          onClose={() => setIsAiModalOpen(false)}
-        />
-        <FoodLogModal
-          visible={isFoodModalOpen}
-          onClose={() => setIsFoodModalOpen(false)}
-        />
-        <StretchTimerModal
-          visible={selectedStretch !== null}
-          exercise={selectedStretch}
-          onClose={() => setSelectedStretch(null)}
-        />
-        <BadgeModal
-          badge={newlyUnlockedBadge}
-          visible={newlyUnlockedBadge !== null}
-          isUnlocked={true}
-          onClose={clearNewlyUnlockedBadge}
-        />
-        <AppSpotlightTour
-          visible={isTourOpen}
-          onClose={() => {
-            setIsTourOpen(false);
-            setHasSeenAppTour(true);
-          }}
-        />
+          <Animated.View entering={reduceMotion ? undefined : choreography.card(0)}>
+            <SkyCard
+              radius={26}
+              paddingTop={18}
+              paddingHorizontal={18}
+              paddingBottom={14}
+            >
+              <AnimatedTrajectoryChart goalPct={goalPct} goalLabel={projectedFtIn} />
+            </SkyCard>
+          </Animated.View>
+
+          {/* Statistics Section */}
+          <Animated.View
+            entering={reduceMotion ? undefined : choreography.sectionHeader(1)}
+            style={styles.secHead}
+          >
+            <Text style={styles.secTitle}>Statistics</Text>
+            <View style={styles.secPill}>
+              <Text style={styles.secPillText}>
+                <Text style={styles.secPillBold}>
+                  {streakDays} {streakDays === 1 ? 'day' : 'days'}
+                </Text>{' '}
+                Login streak
+              </Text>
+            </View>
+          </Animated.View>
+
+          {/* 4 Statistic Cards — exact index.html .stat-card */}
+          {statItems.map((item, idx) => {
+            const Glyph = item.Glyph;
+            return (
+              <Animated.View
+                key={item.key}
+                entering={reduceMotion ? undefined : choreography.card(idx + 1)}
+              >
+                <SpringPressable
+                  onPress={() => navigateWithHaptic(item.route)}
+                  accessibilityRole="button"
+                  accessibilityLabel={item.accessibilityLabel}
+                  scaleTo={0.975}
+                >
+                  <SkyCard radius={24} padding={16} innerStyle={styles.statCardInner}>
+                    <View style={styles.statHeader}>
+                      <View style={styles.statInfo}>
+                        <View style={styles.statGlyph}>
+                          <Glyph size={26} color={skyColors.primaryBlue} />
+                        </View>
+                        <View>
+                          <View style={styles.statTitleRow}>
+                            <Text style={styles.statTitle}>{item.title}</Text>
+                            <View style={styles.deltaChip}>
+                              <Text style={styles.deltaChipText}>{item.delta}</Text>
+                            </View>
+                          </View>
+                          <Text style={styles.statSub}>{item.subtitle}</Text>
+                        </View>
+                      </View>
+
+                      <View style={styles.statAction}>
+                        <ArrowRightIcon size={16} color={skyColors.textNavy} />
+                      </View>
+                    </View>
+
+                    <AnimatedStatBar
+                      pct={item.pct}
+                      emptyLabel={item.emptyLabel}
+                      delayMs={260 + idx * 75}
+                      reduceMotion={Boolean(reduceMotion)}
+                    />
+                  </SkyCard>
+                </SpringPressable>
+              </Animated.View>
+            );
+          })}
+        </ScrollView>
       </SafeAreaView>
-    </GlassBackgroundCanvas>
+
+      {/* Preserved Achievement Badge Modal */}
+      <BadgeModal
+        visible={Boolean(newlyUnlockedBadge)}
+        badge={newlyUnlockedBadge}
+        isUnlocked={Boolean(newlyUnlockedBadge)}
+        onClose={clearNewlyUnlockedBadge}
+      />
+
+      {/* Preserved Interactive App Spotlight Tour */}
+      <AppSpotlightTour
+        visible={isTourOpen}
+        onClose={() => {
+          setIsTourOpen(false);
+          setHasSeenAppTour(true);
+        }}
+      />
+    </View>
   );
 }
 
 const styles = StyleSheet.create({
-  screenWrapper: {
+  root: {
     flex: 1,
-    backgroundColor: '#F8FAFC',
+    backgroundColor: skyColors.bgApp,
   },
   safeArea: {
     flex: 1,
   },
-  headerContainer: {
+  topBar: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+    paddingTop: 6,
     paddingHorizontal: 20,
-    paddingTop: 8,
-    paddingBottom: 12,
+    paddingBottom: 16,
+  },
+  headerBtn: {
+    width: 42,
+    height: 42,
+    borderRadius: 14,
+    backgroundColor: '#FFFFFF',
+    alignItems: 'center',
+    justifyContent: 'center',
+    ...Platform.select({
+      ios: {
+        borderWidth: 1,
+        borderColor: 'rgba(4, 30, 58, 0.06)',
+        shadowColor: '#041E3A',
+        shadowOffset: { width: 0, height: 2 },
+        shadowOpacity: 0.035,
+        shadowRadius: 10,
+      },
+      android: {
+        elevation: 1,
+        borderWidth: 1,
+        borderColor: 'rgba(4, 30, 58, 0.045)',
+      },
+      default: {
+        borderWidth: 1,
+        borderColor: 'rgba(4, 30, 58, 0.06)',
+      },
+    }),
+  },
+  brandName: {
+    fontFamily: skyFonts.extraBold,
+    fontSize: 22,
+    letterSpacing: -0.66,
+    color: skyColors.textNavy,
+  },
+  content: {
+    paddingHorizontal: 18,
+    paddingBottom: 116,
+    gap: 18,
+  },
+  heroInner: {
+    alignItems: 'center',
+  },
+  heroKicker: {
+    fontFamily: skyFonts.semiBold,
+    fontSize: 12,
+    color: skyColors.textSecondary,
+    marginBottom: 8,
+  },
+  updatePill: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    backgroundColor: skyColors.surfaceTint,
+    paddingVertical: 6,
+    paddingHorizontal: 14,
+    borderRadius: 999,
+    marginBottom: 20,
+  },
+  updatePillText: {
+    fontFamily: skyFonts.bold,
+    fontSize: 12,
+    color: skyColors.primaryBlue,
+  },
+  gaugeWrap: {
+    width: 204,
+    height: 204,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  gaugeSvg: {
+    position: 'absolute',
+    top: 0,
+    left: 0,
+  },
+  gaugeInner: {
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  gaugeLabel: {
+    fontFamily: skyFonts.semiBold,
+    fontSize: 12,
+    color: skyColors.textSecondary,
+    marginBottom: 2,
+  },
+  gaugeHeight: {
+    fontFamily: skyFonts.extraBold,
+    fontSize: 42,
+    letterSpacing: -1.26,
+    color: skyColors.textNavy,
+    lineHeight: 44,
+    fontVariant: ['tabular-nums'],
+  },
+  accuracyRow: {
+    marginTop: 8,
+    alignItems: 'center',
+    gap: 1,
+  },
+  accuracyLabel: {
+    fontFamily: skyFonts.semiBold,
+    fontSize: 11,
+    color: skyColors.textTertiary,
+  },
+  accuracyVal: {
+    fontFamily: skyFonts.extraBold,
+    fontSize: 16,
+    color: skyColors.primaryBlue,
+    fontVariant: ['tabular-nums'],
+  },
+  disclaimerText: {
+    marginTop: 16,
+    fontFamily: skyFonts.medium,
+    fontSize: 11,
+    color: skyColors.textTertiary,
+  },
+  ctaShadowHost: {
+    borderRadius: 999,
+    ...Platform.select({
+      ios: {
+        shadowColor: '#158DF2',
+        shadowOffset: { width: 0, height: 10 },
+        shadowOpacity: 0.26,
+        shadowRadius: 24,
+      },
+      android: {
+        elevation: 4,
+      },
+      default: {},
+    }),
+  },
+  ctaPill: {
+    borderRadius: 999,
+    paddingVertical: 16,
+    paddingHorizontal: 20,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 10,
+  },
+  ctaText: {
+    fontFamily: skyFonts.bold,
+    fontSize: 15,
+    color: '#FFFFFF',
+  },
+  pressedScale: {
+    transform: [{ scale: 0.98 }],
+    opacity: 0.94,
+  },
+  pressedCard: {
+    transform: [{ scale: 0.985 }],
+  },
+  secHead: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+    paddingHorizontal: 2,
+    paddingTop: 2,
+  },
+  secTitle: {
+    fontFamily: skyFonts.extraBold,
+    fontSize: 19,
+    letterSpacing: -0.38,
+    color: skyColors.textNavy,
+  },
+  secPill: {
+    backgroundColor: '#FFFFFF',
+    paddingVertical: 6,
+    paddingHorizontal: 12,
+    borderRadius: 999,
+    ...Platform.select({
+      ios: {
+        borderWidth: 1,
+        borderColor: 'rgba(4, 30, 58, 0.06)',
+        shadowColor: '#041E3A',
+        shadowOffset: { width: 0, height: 2 },
+        shadowOpacity: 0.035,
+        shadowRadius: 10,
+      },
+      android: {
+        borderWidth: 1,
+        borderColor: 'rgba(4, 30, 58, 0.045)',
+        elevation: 1,
+      },
+      default: {
+        borderWidth: 1,
+        borderColor: 'rgba(4, 30, 58, 0.06)',
+      },
+    }),
+  },
+  secPillText: {
+    fontFamily: skyFonts.semiBold,
+    fontSize: 12,
+    color: skyColors.textSecondary,
+  },
+  secPillBold: {
+    fontFamily: skyFonts.extraBold,
+    color: skyColors.textNavy,
+  },
+  graphArea: {
+    height: 170,
+    width: '100%',
+    position: 'relative',
+  },
+  goalBadge: {
+    position: 'absolute',
+    top: 4,
+    right: 4,
+    zIndex: 5,
+    backgroundColor: skyColors.surfaceTint,
+    borderRadius: 999,
+    paddingVertical: 5,
+    paddingHorizontal: 11,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
+  },
+  goalBadgeText: {
+    fontFamily: skyFonts.bold,
+    fontSize: 11,
+    color: skyColors.primaryBlue,
+  },
+  nowBadge: {
+    position: 'absolute',
+    top: 64,
+    left: '34%',
+    transform: [{ translateX: -20 }],
+    zIndex: 5,
+    backgroundColor: skyColors.textNavy,
+    borderRadius: 999,
+    paddingVertical: 4,
+    paddingHorizontal: 11,
+  },
+  nowBadgeText: {
+    fontFamily: skyFonts.bold,
+    fontSize: 11,
+    color: '#FFFFFF',
+  },
+  statCardInner: {
+    gap: 14,
+  },
+  statHeader: {
     flexDirection: 'row',
     justifyContent: 'space-between',
     alignItems: 'center',
   },
-  headerLeft: {
+  statInfo: {
     flexDirection: 'row',
     alignItems: 'center',
+    gap: 12,
+    flex: 1,
+    paddingRight: 8,
   },
-  brandPill: {
-    flexDirection: 'row',
+  statGlyph: {
+    width: 36,
+    height: 36,
     alignItems: 'center',
-    gap: 6,
-    paddingHorizontal: 12,
-    paddingVertical: 6,
-    borderRadius: 20,
-    backgroundColor: '#FFFFFF',
-    borderWidth: 1,
-    borderColor: '#E2E8F0',
+    justifyContent: 'center',
   },
-  brandText: {
-    fontSize: 13,
-    fontWeight: '800',
-    color: '#0F172A',
-  },
-  onlineDot: {
-    width: 6,
-    height: 6,
-    borderRadius: 3,
-    backgroundColor: '#10B981',
-  },
-  headerRight: {
+  statTitleRow: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: 8,
   },
-  tourHeaderBtn: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 4,
-    paddingHorizontal: 10,
-    paddingVertical: 6,
-    borderRadius: 20,
-    backgroundColor: '#EFF6FF',
-    borderWidth: 1,
-    borderColor: '#BFDBFE',
+  statTitle: {
+    fontFamily: skyFonts.bold,
+    fontSize: 16,
+    color: skyColors.textNavy,
   },
-  tourHeaderBtnText: {
-    fontSize: 11,
-    fontWeight: '700',
-    color: '#0284C7',
-  },
-  streakChip: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 4,
-    paddingHorizontal: 12,
-    paddingVertical: 6,
-    borderRadius: 20,
-    backgroundColor: '#FEF3C7',
-    borderWidth: 1,
-    borderColor: '#FDE68A',
-  },
-  streakText: {
-    fontSize: 12,
-    fontWeight: '700',
-    color: '#92400E',
-  },
-  aiHeaderBtn: {
-    width: 36,
-    height: 36,
-    borderRadius: 18,
-    backgroundColor: '#2563EB',
-    alignItems: 'center',
-    justifyContent: 'center',
-    shadowColor: '#2563EB',
-    shadowOpacity: 0.2,
-    shadowRadius: 6,
-    elevation: 2,
-  },
-  scrollContent: {
-    paddingHorizontal: 20,
-    paddingBottom: 115,
-  },
-  heroHeaderSection: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    marginVertical: 12,
-  },
-  welcomeTextColumn: {
-    flex: 1,
-    marginRight: 12,
-  },
-  subheadingText: {
-    fontSize: 11,
-    fontWeight: '800',
-    color: '#94A3B8',
-    textTransform: 'uppercase',
-    letterSpacing: 1.2,
-  },
-  headingText: {
-    fontSize: 24,
-    fontWeight: '900',
-    color: '#0F172A',
-    letterSpacing: -0.5,
-    marginTop: 2,
-  },
-  statusPill: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 4,
-    backgroundColor: '#ECFDF5',
-    borderWidth: 1,
-    borderColor: '#A7F3D0',
-    alignSelf: 'flex-start',
-    paddingHorizontal: 8,
-    paddingVertical: 3,
-    borderRadius: 12,
-    marginTop: 6,
-  },
-  statusPillText: {
-    fontSize: 10,
-    fontWeight: '700',
-    color: '#047857',
-    textTransform: 'uppercase',
-  },
-  cardSpacing: {
-    marginBottom: 16,
-    padding: 20,
-  },
-  statureCardContent: {},
-  statureRow: {
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    alignItems: 'flex-start',
-    borderBottomWidth: 1,
-    borderBottomColor: '#F1F5F9',
-    paddingBottom: 16,
-  },
-  metricLabel: {
-    fontSize: 10,
-    fontWeight: '800',
-    color: '#94A3B8',
-    textTransform: 'uppercase',
-    letterSpacing: 0.8,
-  },
-  metricValue: {
-    fontSize: 28,
-    fontWeight: '800',
-    color: '#0F172A',
-    letterSpacing: -0.5,
-    marginTop: 2,
-    fontVariant: ['tabular-nums'],
-  },
-  metricSubvalue: {
-    fontSize: 12,
-    fontWeight: '600',
-    color: '#64748B',
-    marginTop: 1,
-  },
-  alignEnd: {
-    alignItems: 'flex-end',
-  },
-  accentColor: {
-    color: '#2563EB',
-  },
-  accentSubcolor: {
-    color: '#60A5FA',
-  },
-  gainBanner: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    backgroundColor: '#EFF6FF',
-    borderWidth: 1,
-    borderColor: '#DBEAFE',
-    borderRadius: 16,
-    padding: 12,
-    marginTop: 14,
-  },
-  gainBannerLeft: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 10,
-  },
-  gainIconWrap: {
-    width: 32,
-    height: 32,
-    borderRadius: 16,
-    backgroundColor: '#DBEAFE',
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  gainTitle: {
-    fontSize: 12,
-    fontWeight: '700',
-    color: '#1E293B',
-  },
-  gainSubtitle: {
-    fontSize: 11,
-    fontWeight: '500',
-    color: '#64748B',
-  },
-  gainBadge: {
-    backgroundColor: '#2563EB',
-    paddingHorizontal: 10,
-    paddingVertical: 5,
-    borderRadius: 10,
-  },
-  gainBadgeText: {
-    fontSize: 12,
-    fontWeight: '800',
-    color: '#FFFFFF',
-    fontVariant: ['tabular-nums'],
-  },
-  dreamWarningBox: {
-    marginTop: 12,
-    padding: 10,
-    borderRadius: 12,
-    backgroundColor: '#FEF3C7',
-    borderWidth: 1,
-    borderColor: '#FDE68A',
-  },
-  dreamWarningText: {
-    fontSize: 11,
-    fontWeight: '600',
-    color: '#92400E',
-    lineHeight: 16,
-  },
-  rulerCardHeader: {
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    alignItems: 'center',
-    marginBottom: 8,
-  },
-  sectionTitle: {
-    fontSize: 17,
-    fontWeight: '800',
-    color: '#0F172A',
-    marginTop: 2,
-  },
-  liveIndicator: {
-    paddingHorizontal: 8,
-    paddingVertical: 3,
-    borderRadius: 10,
-    backgroundColor: 'rgba(37, 99, 235, 0.1)',
-  },
-  liveIndicatorText: {
-    fontSize: 9,
-    fontWeight: '800',
-    color: '#2563EB',
-    letterSpacing: 0.5,
-  },
-  ringsHeader: {
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    alignItems: 'center',
-    marginBottom: 16,
-  },
-  logMealBtn: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 4,
-    paddingHorizontal: 12,
-    paddingVertical: 6,
-    borderRadius: 16,
-    backgroundColor: 'rgba(239, 246, 255, 0.9)',
-    borderWidth: 1,
-    borderColor: 'rgba(191, 219, 254, 0.9)',
-  },
-  logMealBtnText: {
-    fontSize: 12,
-    fontWeight: '700',
-    color: '#2563EB',
-  },
-  ringsRow: {
-    flexDirection: 'row',
-    justifyContent: 'space-around',
-    alignItems: 'center',
-    paddingVertical: 6,
-  },
-  routineHeader: {
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    alignItems: 'center',
-    marginBottom: 14,
-  },
-  durationPill: {
-    paddingHorizontal: 8,
-    paddingVertical: 3,
-    borderRadius: 10,
-    backgroundColor: 'rgba(241, 245, 249, 0.8)',
-  },
-  durationPillText: {
-    fontSize: 10,
-    fontWeight: '700',
-    color: '#64748B',
-  },
-  routineList: {
-    gap: 10,
-  },
-  routineItem: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    padding: 12,
-    borderRadius: 16,
-    borderWidth: 1,
-  },
-  routineItemPending: {
-    backgroundColor: '#FFFFFF',
-    borderColor: '#E2E8F0',
-  },
-  routineItemDone: {
-    backgroundColor: '#F0FDF4',
-    borderColor: '#BBF7D0',
-  },
-  routineItemDetails: {
-    flex: 1,
-    marginRight: 10,
-  },
-  routineTitleRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 6,
-  },
-  routineTitle: {
-    fontSize: 13,
-    fontWeight: '700',
-    color: '#0F172A',
-  },
-  routineTitleCrossed: {
-    color: '#15803D',
-    textDecorationLine: 'line-through',
-  },
-  secondsTag: {
-    paddingHorizontal: 6,
+  deltaChip: {
+    backgroundColor: skyColors.surfaceTint,
     paddingVertical: 2,
-    borderRadius: 6,
-    backgroundColor: '#EFF6FF',
-    borderWidth: 1,
-    borderColor: '#DBEAFE',
+    paddingHorizontal: 8,
+    borderRadius: 999,
   },
-  secondsTagText: {
-    fontSize: 9,
-    fontWeight: '700',
-    color: '#1D4ED8',
-  },
-  routineBenefit: {
+  deltaChipText: {
+    fontFamily: skyFonts.bold,
     fontSize: 11,
-    fontWeight: '500',
-    color: '#64748B',
+    color: skyColors.primaryBlue,
+  },
+  statSub: {
+    fontFamily: skyFonts.medium,
+    fontSize: 12.5,
+    color: skyColors.textSecondary,
     marginTop: 2,
   },
-  checkboxBtn: {
+  statAction: {
     width: 34,
     height: 34,
     borderRadius: 17,
+    backgroundColor: skyColors.bgApp,
+    borderWidth: 1,
+    borderColor: 'rgba(4, 30, 58, 0.06)',
     alignItems: 'center',
     justifyContent: 'center',
   },
-  checkboxBtnPending: {
-    backgroundColor: '#F1F5F9',
-  },
-  checkboxBtnDone: {
-    backgroundColor: '#16A34A',
-  },
-  aiBannerWrapper: {
-    borderRadius: 20,
+  barTrack: {
+    height: 34,
+    borderRadius: 12,
+    backgroundColor: skyColors.bgApp,
     overflow: 'hidden',
-    position: 'relative',
-    shadowColor: '#2563EB',
-    shadowOffset: { width: 0, height: 4 },
-    shadowOpacity: 0.16,
-    shadowRadius: 12,
-    elevation: 4,
-    marginBottom: 20,
-  },
-  aiBannerContent: {
     flexDirection: 'row',
     alignItems: 'center',
-    justifyContent: 'space-between',
-    padding: 20,
   },
-  aiBannerLeft: {
+  barFillWrap: {
+    height: '100%',
+    borderRadius: 12,
+    overflow: 'hidden',
+  },
+  barFillGradient: {
     flex: 1,
-    marginRight: 14,
-  },
-  aiTagRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 4,
-    marginBottom: 4,
-  },
-  aiTagText: {
-    fontSize: 11,
-    fontWeight: '700',
-    color: '#DBEAFE',
-    textTransform: 'uppercase',
-    letterSpacing: 0.8,
-  },
-  aiQuote: {
-    fontSize: 14,
-    fontWeight: '700',
-    color: '#FFFFFF',
-    lineHeight: 20,
-  },
-  aiActionText: {
-    fontSize: 11,
-    fontWeight: '600',
-    color: '#BFDBFE',
-    marginTop: 6,
-  },
-  aiAvatarWrap: {
-    width: 44,
-    height: 44,
-    borderRadius: 22,
-    backgroundColor: 'rgba(255, 255, 255, 0.2)',
-    alignItems: 'center',
     justifyContent: 'center',
-    borderWidth: 1,
-    borderColor: 'rgba(255, 255, 255, 0.35)',
+    paddingLeft: 14,
   },
-  floatingAiFab: {
-    position: 'absolute',
-    bottom: 24,
-    right: 20,
-    borderRadius: 28,
-    shadowColor: '#2563EB',
-    shadowOffset: { width: 0, height: 4 },
-    shadowOpacity: 0.25,
-    shadowRadius: 10,
-    elevation: 6,
-    zIndex: 99,
-  },
-  floatingAiFabGradient: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 8,
-    paddingVertical: 12,
-    paddingHorizontal: 18,
-    borderRadius: 28,
-    borderWidth: 1,
-    borderColor: 'rgba(255, 255, 255, 0.4)',
-  },
-  floatingAiFabText: {
-    fontSize: 13,
-    fontWeight: '800',
+  barFillText: {
+    fontFamily: skyFonts.bold,
+    fontSize: 12.5,
     color: '#FFFFFF',
-    letterSpacing: 0.3,
+    fontVariant: ['tabular-nums'],
+  },
+  barEmptyText: {
+    width: '100%',
+    textAlign: 'center',
+    fontFamily: skyFonts.semiBold,
+    fontSize: 12.5,
+    color: skyColors.textTertiary,
   },
 });

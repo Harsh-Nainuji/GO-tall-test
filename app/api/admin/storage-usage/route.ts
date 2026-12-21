@@ -5,10 +5,10 @@ import { verifyAdminApiToken } from '@/lib/admin-auth'
 export const dynamic = 'force-dynamic'
 
 export async function GET(request: Request) {
-  // 1. Verify admin token from header x-admin-token (or testing mode bypass)
+  // 1. Verify HttpOnly admin session cookie (or server-only x-admin-token header)
   if (!verifyAdminApiToken(request)) {
     return NextResponse.json(
-      { error: 'Unauthorized: Invalid or missing x-admin-token header' },
+      { error: 'Unauthorized: Admin session required' },
       { status: 401 }
     )
   }

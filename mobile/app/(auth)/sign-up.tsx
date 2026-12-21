@@ -1,32 +1,37 @@
 import React, { useEffect, useRef, useState } from 'react';
 import {
-  View,
-  Text,
-  TextInput,
-  TouchableOpacity,
-  StyleSheet,
   ActivityIndicator,
   Keyboard,
   KeyboardAvoidingView,
   Platform,
   ScrollView,
+  StyleSheet,
+  Text,
+  TextInput,
+  TouchableOpacity,
+  View,
 } from 'react-native';
+import { SafeAreaView } from 'react-native-safe-area-context';
+import { StatusBar } from 'expo-status-bar';
 import { LinearGradient } from 'expo-linear-gradient';
-import { Mail, Lock, User, Eye, EyeOff, Dna } from 'lucide-react-native';
+import Animated, { useReducedMotion } from 'react-native-reanimated';
+import { ChevronLeft, Eye, EyeOff, Lock, Mail, User } from 'lucide-react-native';
 import { useRouter } from 'expo-router';
-import * as Haptics from 'expo-haptics';
-import GlassCard from '../../components/ui/GlassCard';
 import AuthLoadingOverlay from '../../components/AuthLoadingOverlay';
+import SkyRadialGlow from '../../components/sky/SkyRadialGlow';
+import { SparkleCoachIcon } from '../../components/sky/TallgramIcons';
 import { useAuthStore } from '../../store/authStore';
 import { useAppStore } from '../../lib/store';
 import { useWaterStore } from '../../store/waterStore';
 import { loginRevenueCat } from '../../lib/revenuecat';
-import { colors } from '../../lib/theme';
-
-const DARK_GRADIENT = ['#0F172A', '#1E293B', '#0F172A'] as const;
+import { useSafeLayout } from '../../hooks/useSafeLayout';
+import { choreography, haptics } from '../../lib/animations';
+import { skyColors, skyFonts } from '../../lib/theme';
 
 export default function SignUpScreen() {
   const router = useRouter();
+  const safeLayout = useSafeLayout();
+  const reduceMotion = useReducedMotion();
   const { signUpWithEmail, signInWithOAuth, isLoading, error, clearError } = useAuthStore();
   const setUser = useAppStore((state) => state.setUser);
   const setPremium = useAppStore((state) => state.setPremium);
@@ -85,12 +90,11 @@ export default function SignUpScreen() {
       return;
     }
 
-    Haptics.selectionAsync().catch(() => {});
+    haptics.ctaPress();
     setIsInitializingSession(true);
 
     try {
       const res = await signUpWithEmail(trimmedEmail, password, trimmedName);
-
       if (!res.success) {
         setIsInitializingSession(false);
         setLocalError(res.error || 'Sign up failed.');
@@ -119,7 +123,7 @@ export default function SignUpScreen() {
         await useAppStore.getState().hydrateUserData(userId).catch(() => {});
       }
 
-      Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success).catch(() => {});
+      haptics.success();
       setIsInitializingSession(false);
       router.replace('/(onboarding)/quiz');
     } catch (err: any) {
@@ -128,384 +132,434 @@ export default function SignUpScreen() {
     }
   };
 
+  const handleOAuth = async (provider: 'google' | 'apple') => {
+    if (isLoading || isInitializingSession) return;
+    setLocalError(null);
+    clearError();
+    haptics.selection();
+
+    const res = await signInWithOAuth(provider);
+    if (!res.success) {
+      if (res.error && res.error !== 'Sign-in was cancelled.') {
+        setLocalError(res.error);
+      }
+      return;
+    }
+
+    if (Platform.OS !== 'web') {
+      const authUser = useAuthStore.getState().user;
+      const userId = authUser?.id || `user-${Date.now()}`;
+      setIsInitializingSession(true);
+      useAppStore.getState().resetAccountData(false);
+      useWaterStore.getState().resetWaterData();
+      setUser({
+        id: userId,
+        name:
+          authUser?.user_metadata?.full_name ||
+          authUser?.user_metadata?.display_name ||
+          authUser?.email?.split('@')[0] ||
+          'Member',
+        email: authUser?.email || '',
+        provider,
+        isLoggedIn: true,
+      });
+      await loginRevenueCat(userId).catch(() => {});
+      await useAppStore.getState().hydrateUserData(userId).catch(() => {});
+      setIsInitializingSession(false);
+      router.replace('/(tabs)/home');
+    }
+  };
+
   const displayedError = localError || error;
 
   return (
-    <LinearGradient colors={DARK_GRADIENT} style={styles.container}>
-      <KeyboardAvoidingView
-        behavior={Platform.OS === 'ios' ? 'padding' : undefined}
-        style={styles.keyboardView}
-      >
-        <ScrollView
-          ref={scrollViewRef}
-          contentContainerStyle={[
-            styles.scrollContent,
-            { paddingBottom: Math.max(48, keyboardHeight + 48) },
-          ]}
-          showsVerticalScrollIndicator={true}
-          keyboardShouldPersistTaps="handled"
-          automaticallyAdjustKeyboardInsets={true}
+    <View style={styles.container}>
+      <StatusBar style="dark" />
+      <SkyRadialGlow heightRatio={0.45} opacity={0.18} />
+
+      <SafeAreaView style={{ flex: 1 }} edges={['top', 'left', 'right']}>
+        <KeyboardAvoidingView
+          behavior={Platform.OS === 'ios' ? 'padding' : undefined}
+          style={{ flex: 1 }}
         >
-          {/* Wordmark */}
-          <View style={styles.wordmarkSection}>
-            <View style={styles.dnaGlow}>
-              <LinearGradient
-                colors={['#38BDF8', '#2563EB']}
-                start={{ x: 0, y: 0 }}
-                end={{ x: 1, y: 1 }}
-                style={styles.dnaGradient}
+          <ScrollView
+            ref={scrollViewRef}
+            contentContainerStyle={[
+              styles.scrollContent,
+              {
+                paddingHorizontal: safeLayout.horizontalPadding,
+                paddingBottom: Math.max(safeLayout.bottomInset + 36, keyboardHeight + 60),
+              },
+            ]}
+            showsVerticalScrollIndicator={false}
+            keyboardShouldPersistTaps="handled"
+            automaticallyAdjustKeyboardInsets={true}
+          >
+            <View style={styles.topRow}>
+              <TouchableOpacity
+                onPress={() => router.back()}
+                style={styles.iconBtn}
+                accessibilityRole="button"
+                accessibilityLabel="Go back"
               >
-                <Dna size={32} color="#FFFFFF" strokeWidth={2.2} />
-              </LinearGradient>
-            </View>
-            <Text style={styles.wordmark}>Tallgrame</Text>
-          </View>
-
-          {/* Headline */}
-          <Text style={styles.headline}>Create your account</Text>
-
-          {/* Form Card */}
-          <GlassCard style={styles.formCard}>
-            {/* Error banner */}
-            {displayedError ? (
-              <View style={styles.errorBanner}>
-                <Text style={styles.errorBannerText}>{displayedError}</Text>
-              </View>
-            ) : null}
-
-            <View style={styles.inputGroup}>
-              <Text style={styles.label}>Full Name</Text>
-              <View style={styles.inputRow}>
-                <User size={18} color="#64748B" />
-                <TextInput
-                  value={name}
-                  onChangeText={setName}
-                  placeholder="Enter your full name"
-                  placeholderTextColor="#64748B"
-                  autoCapitalize="words"
-                  returnKeyType="next"
-                  blurOnSubmit={false}
-                  onSubmitEditing={() => emailInputRef.current?.focus()}
-                  style={styles.input}
-                />
-              </View>
+                <ChevronLeft size={20} color={skyColors.textNavy} />
+              </TouchableOpacity>
+              <Text style={styles.brandWordmark}>Tallgrame</Text>
+              <View style={{ width: 42 }} />
             </View>
 
-            <View style={styles.inputGroup}>
-              <Text style={styles.label}>Email</Text>
-              <View style={styles.inputRow}>
-                <Mail size={18} color="#64748B" />
-                <TextInput
-                  ref={emailInputRef}
-                  value={email}
-                  onChangeText={setEmail}
-                  placeholder="Enter your email"
-                  placeholderTextColor="#64748B"
-                  keyboardType="email-address"
-                  autoCapitalize="none"
-                  autoCorrect={false}
-                  returnKeyType="next"
-                  blurOnSubmit={false}
-                  onFocus={() => {
-                    setTimeout(() => scrollViewRef.current?.scrollTo({ y: 140, animated: true }), 120);
-                  }}
-                  onSubmitEditing={() => passwordInputRef.current?.focus()}
-                  style={styles.input}
-                />
-              </View>
-            </View>
-
-            <View style={styles.inputGroup}>
-              <Text style={styles.label}>Password</Text>
-              <View style={styles.inputRow}>
-                <Lock size={18} color="#64748B" />
-                <TextInput
-                  ref={passwordInputRef}
-                  value={password}
-                  onChangeText={setPassword}
-                  placeholder="At least 6 characters"
-                  placeholderTextColor="#64748B"
-                  secureTextEntry={!showPassword}
-                  autoCapitalize="none"
-                  returnKeyType="next"
-                  blurOnSubmit={false}
-                  onFocus={() => {
-                    setTimeout(() => scrollViewRef.current?.scrollTo({ y: 240, animated: true }), 120);
-                  }}
-                  onSubmitEditing={() => confirmPasswordInputRef.current?.focus()}
-                  style={styles.input}
-                />
-                <TouchableOpacity onPress={() => setShowPassword(!showPassword)} hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}>
-                  {showPassword ? (
-                    <EyeOff size={18} color="#64748B" />
-                  ) : (
-                    <Eye size={18} color="#64748B" />
-                  )}
-                </TouchableOpacity>
-              </View>
-            </View>
-
-            <View style={styles.inputGroup}>
-              <Text style={styles.label}>Confirm Password</Text>
-              <View style={styles.inputRow}>
-                <Lock size={18} color="#64748B" />
-                <TextInput
-                  ref={confirmPasswordInputRef}
-                  value={confirmPassword}
-                  onChangeText={setConfirmPassword}
-                  placeholder="Re-enter your password"
-                  placeholderTextColor="#64748B"
-                  secureTextEntry={!showConfirmPassword}
-                  autoCapitalize="none"
-                  returnKeyType="done"
-                  onFocus={() => {
-                    setTimeout(() => scrollViewRef.current?.scrollToEnd({ animated: true }), 120);
-                  }}
-                  onSubmitEditing={handleSignUp}
-                  style={styles.input}
-                />
-                <TouchableOpacity onPress={() => setShowConfirmPassword(!showConfirmPassword)} hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}>
-                  {showConfirmPassword ? (
-                    <EyeOff size={18} color="#64748B" />
-                  ) : (
-                    <Eye size={18} color="#64748B" />
-                  )}
-                </TouchableOpacity>
-              </View>
-            </View>
-
-            {/* Primary CTA */}
-            <TouchableOpacity
-              onPress={handleSignUp}
-              disabled={isLoading}
-              activeOpacity={0.85}
-              style={styles.ctaWrapper}
+            <Animated.View
+              entering={reduceMotion ? undefined : choreography.hero()}
+              style={styles.heroBlock}
             >
-              <LinearGradient
-                colors={['#38BDF8', '#2563EB']}
-                start={{ x: 0, y: 0 }}
-                end={{ x: 1, y: 0 }}
-                style={styles.ctaGradient}
-              >
-                {isLoading ? (
-                  <ActivityIndicator size="small" color="#FFFFFF" />
-                ) : (
-                  <Text style={styles.ctaText}>Start your Tallgrame journey</Text>
-                )}
-              </LinearGradient>
-            </TouchableOpacity>
+              <View style={styles.badgeIcon}>
+                <SparkleCoachIcon size={26} color={skyColors.primaryBlue} />
+              </View>
+              <Text style={styles.headline}>Create your account</Text>
+              <Text style={styles.subheadline}>
+                Save your personalized growth projection, daily routines, and streaks securely.
+              </Text>
+            </Animated.View>
 
-            {/* Divider */}
-            <View style={styles.dividerRow}>
-              <View style={styles.dividerLine} />
-              <Text style={styles.dividerText}>— or —</Text>
-              <View style={styles.dividerLine} />
-            </View>
+            <Animated.View
+              entering={reduceMotion ? undefined : choreography.card(0)}
+              style={styles.formCard}
+            >
+              {displayedError ? (
+                <View style={styles.errorBanner}>
+                  <Text style={styles.errorBannerText}>{displayedError}</Text>
+                </View>
+              ) : null}
 
-            {/* OAuth */}
-            <View style={styles.oauthRow}>
+              <View style={styles.inputGroup}>
+                <Text style={styles.label}>Full Name</Text>
+                <View style={styles.inputRow}>
+                  <User size={18} color={skyColors.textSecondary} />
+                  <TextInput
+                    value={name}
+                    onChangeText={setName}
+                    placeholder="Enter your full name"
+                    placeholderTextColor={skyColors.textTertiary}
+                    autoCapitalize="words"
+                    returnKeyType="next"
+                    blurOnSubmit={false}
+                    onSubmitEditing={() => emailInputRef.current?.focus()}
+                    style={styles.input}
+                  />
+                </View>
+              </View>
+
+              <View style={styles.inputGroup}>
+                <Text style={styles.label}>Email</Text>
+                <View style={styles.inputRow}>
+                  <Mail size={18} color={skyColors.textSecondary} />
+                  <TextInput
+                    ref={emailInputRef}
+                    value={email}
+                    onChangeText={setEmail}
+                    placeholder="you@example.com"
+                    placeholderTextColor={skyColors.textTertiary}
+                    keyboardType="email-address"
+                    autoCapitalize="none"
+                    autoCorrect={false}
+                    returnKeyType="next"
+                    blurOnSubmit={false}
+                    onSubmitEditing={() => passwordInputRef.current?.focus()}
+                    style={styles.input}
+                  />
+                </View>
+              </View>
+
+              <View style={styles.inputGroup}>
+                <Text style={styles.label}>Password</Text>
+                <View style={styles.inputRow}>
+                  <Lock size={18} color={skyColors.textSecondary} />
+                  <TextInput
+                    ref={passwordInputRef}
+                    value={password}
+                    onChangeText={setPassword}
+                    placeholder="At least 6 characters"
+                    placeholderTextColor={skyColors.textTertiary}
+                    secureTextEntry={!showPassword}
+                    autoCapitalize="none"
+                    returnKeyType="next"
+                    blurOnSubmit={false}
+                    onFocus={() => {
+                      setTimeout(() => scrollViewRef.current?.scrollTo({ y: 200, animated: true }), 140);
+                    }}
+                    onSubmitEditing={() => confirmPasswordInputRef.current?.focus()}
+                    style={styles.input}
+                  />
+                  <TouchableOpacity
+                    onPress={() => setShowPassword(!showPassword)}
+                    hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
+                  >
+                    {showPassword ? (
+                      <EyeOff size={18} color={skyColors.textSecondary} />
+                    ) : (
+                      <Eye size={18} color={skyColors.textSecondary} />
+                    )}
+                  </TouchableOpacity>
+                </View>
+              </View>
+
+              <View style={styles.inputGroup}>
+                <Text style={styles.label}>Confirm Password</Text>
+                <View style={styles.inputRow}>
+                  <Lock size={18} color={skyColors.textSecondary} />
+                  <TextInput
+                    ref={confirmPasswordInputRef}
+                    value={confirmPassword}
+                    onChangeText={setConfirmPassword}
+                    placeholder="Repeat your password"
+                    placeholderTextColor={skyColors.textTertiary}
+                    secureTextEntry={!showConfirmPassword}
+                    autoCapitalize="none"
+                    returnKeyType="done"
+                    onFocus={() => {
+                      setTimeout(() => scrollViewRef.current?.scrollToEnd({ animated: true }), 140);
+                    }}
+                    onSubmitEditing={handleSignUp}
+                    style={styles.input}
+                  />
+                  <TouchableOpacity
+                    onPress={() => setShowConfirmPassword(!showConfirmPassword)}
+                    hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
+                  >
+                    {showConfirmPassword ? (
+                      <EyeOff size={18} color={skyColors.textSecondary} />
+                    ) : (
+                      <Eye size={18} color={skyColors.textSecondary} />
+                    )}
+                  </TouchableOpacity>
+                </View>
+              </View>
+
               <TouchableOpacity
-                onPress={() => signInWithOAuth('google')}
-                style={styles.oauthBtn}
-                activeOpacity={0.8}
+                onPress={handleSignUp}
+                disabled={isLoading || isInitializingSession}
+                activeOpacity={0.86}
+                style={styles.ctaWrapper}
               >
-                <Text style={styles.oauthBtnText}>🇬 Google</Text>
+                <LinearGradient
+                  colors={['#158DF2', '#3AA4FA']}
+                  start={{ x: 0, y: 0 }}
+                  end={{ x: 1, y: 0 }}
+                  style={styles.ctaGradient}
+                >
+                  {isLoading ? (
+                    <ActivityIndicator size="small" color="#FFFFFF" />
+                  ) : (
+                    <Text style={styles.ctaText}>Create Account</Text>
+                  )}
+                </LinearGradient>
               </TouchableOpacity>
-              <TouchableOpacity
-                onPress={() => signInWithOAuth('apple')}
-                style={[styles.oauthBtn, styles.oauthBtnApple]}
-                activeOpacity={0.8}
-              >
-                <Text style={[styles.oauthBtnText, { color: '#FFFFFF' }]}>🍎 Apple</Text>
+
+              <View style={styles.dividerRow}>
+                <View style={styles.dividerLine} />
+                <Text style={styles.dividerText}>or sign up with</Text>
+                <View style={styles.dividerLine} />
+              </View>
+
+              <View style={styles.oauthRow}>
+                <TouchableOpacity
+                  onPress={() => handleOAuth('google')}
+                  disabled={isLoading}
+                  style={styles.oauthBtn}
+                  activeOpacity={0.82}
+                >
+                  <Text style={styles.oauthBtnText}>G  Google</Text>
+                </TouchableOpacity>
+                <TouchableOpacity
+                  onPress={() => handleOAuth('apple')}
+                  disabled={isLoading}
+                  style={[styles.oauthBtn, styles.oauthBtnApple]}
+                  activeOpacity={0.82}
+                >
+                  <Text style={[styles.oauthBtnText, { color: '#FFFFFF' }]}>  Apple</Text>
+                </TouchableOpacity>
+              </View>
+            </Animated.View>
+
+            <View style={styles.footerRow}>
+              <Text style={styles.footerText}>Already have an account?</Text>
+              <TouchableOpacity onPress={() => router.push('/(auth)/sign-in' as any)}>
+                <Text style={styles.footerLink}>Sign In</Text>
               </TouchableOpacity>
             </View>
-          </GlassCard>
-
-          {/* Footer */}
-          <View style={styles.footerRow}>
-            <Text style={styles.footerText}>Already have an account?</Text>
-            <TouchableOpacity onPress={() => router.push('/(auth)/sign-in' as any)}>
-              <Text style={styles.footerLink}>Sign in</Text>
-            </TouchableOpacity>
-          </View>
-        </ScrollView>
-      </KeyboardAvoidingView>
+          </ScrollView>
+        </KeyboardAvoidingView>
+      </SafeAreaView>
 
       <AuthLoadingOverlay
         visible={isInitializingSession}
-        title="Creating Your Account"
-        subtitle="Setting up your Tallgrame profile & telemetry..."
+        title="Setting up Tallgrame"
+        subtitle="Creating your profile and syncing defaults..."
       />
-    </LinearGradient>
+    </View>
   );
 }
 
 const styles = StyleSheet.create({
-  container: {
-    flex: 1,
-  },
-  keyboardView: {
-    flex: 1,
-  },
-  scrollContent: {
-    flexGrow: 1,
-    paddingHorizontal: 24,
-    paddingTop: 72,
-    paddingBottom: 48,
-  },
-  wordmarkSection: {
+  container: { flex: 1, backgroundColor: skyColors.bgApp },
+  scrollContent: { flexGrow: 1, paddingTop: 12 },
+  topRow: {
+    flexDirection: 'row',
     alignItems: 'center',
-    marginBottom: 28,
-    gap: 14,
+    justifyContent: 'space-between',
+    marginBottom: 20,
   },
-  dnaGlow: {
-    width: 72,
-    height: 72,
-    borderRadius: 24,
-    overflow: 'hidden',
-    shadowColor: '#38BDF8',
-    shadowOffset: { width: 0, height: 0 },
-    shadowOpacity: 0.7,
-    shadowRadius: 20,
-    elevation: 12,
-  },
-  dnaGradient: {
-    width: '100%',
-    height: '100%',
+  iconBtn: {
+    width: 42,
+    height: 42,
+    borderRadius: 21,
+    backgroundColor: '#FFFFFF',
     alignItems: 'center',
     justifyContent: 'center',
+    borderWidth: 1,
+    borderColor: skyColors.borderInput,
   },
-  wordmark: {
-    fontSize: 36,
-    fontWeight: '900',
-    color: '#FFFFFF',
-    letterSpacing: -1,
+  brandWordmark: {
+    fontFamily: skyFonts.bold,
+    fontSize: 20,
+    color: skyColors.textNavy,
+    letterSpacing: -0.3,
+  },
+  heroBlock: { alignItems: 'center', marginBottom: 20 },
+  badgeIcon: {
+    width: 54,
+    height: 54,
+    borderRadius: 27,
+    backgroundColor: '#EBF4FE',
+    borderWidth: 1,
+    borderColor: '#D4E8FD',
+    alignItems: 'center',
+    justifyContent: 'center',
+    marginBottom: 12,
   },
   headline: {
+    fontFamily: skyFonts.bold,
     fontSize: 26,
-    fontWeight: '800',
-    color: '#FFFFFF',
-    textAlign: 'center',
-    marginBottom: 24,
+    color: skyColors.textNavy,
     letterSpacing: -0.4,
   },
+  subheadline: {
+    fontFamily: skyFonts.regular,
+    fontSize: 13.5,
+    color: skyColors.textSecondary,
+    textAlign: 'center',
+    marginTop: 5,
+    lineHeight: 19,
+    maxWidth: 310,
+  },
   formCard: {
-    padding: 22,
-    gap: 14,
-    backgroundColor: 'rgba(255, 255, 255, 0.07)',
-    borderColor: 'rgba(255, 255, 255, 0.14)',
+    backgroundColor: '#FFFFFF',
+    borderRadius: 24,
+    padding: 20,
+    borderWidth: 1,
+    borderColor: skyColors.borderInput,
+    shadowColor: '#158DF2',
+    shadowOffset: { width: 0, height: 8 },
+    shadowOpacity: 0.08,
+    shadowRadius: 20,
+    elevation: 4,
   },
   errorBanner: {
-    backgroundColor: 'rgba(220, 38, 38, 0.15)',
+    backgroundColor: '#FEE2E2',
     borderWidth: 1,
-    borderColor: 'rgba(252, 165, 165, 0.5)',
-    borderRadius: 12,
+    borderColor: '#FCA5A5',
+    borderRadius: 14,
     padding: 12,
+    marginBottom: 14,
   },
   errorBannerText: {
+    fontFamily: skyFonts.medium,
     fontSize: 13,
-    color: '#FCA5A5',
-    fontWeight: '600',
+    color: '#B91C1C',
   },
-  inputGroup: {
-    gap: 6,
-  },
+  inputGroup: { marginBottom: 13 },
   label: {
-    fontSize: 12,
-    fontWeight: '600',
-    color: '#94A3B8',
-    textTransform: 'uppercase',
-    letterSpacing: 0.5,
+    fontFamily: skyFonts.semiBold,
+    fontSize: 13,
+    color: skyColors.textNavy,
+    marginBottom: 6,
   },
   inputRow: {
     flexDirection: 'row',
     alignItems: 'center',
-    backgroundColor: 'rgba(255, 255, 255, 0.08)',
-    borderWidth: 1,
-    borderColor: 'rgba(255, 255, 255, 0.15)',
+    gap: 10,
+    backgroundColor: '#F3F8FF',
+    borderWidth: 1.5,
+    borderColor: '#DCE7F5',
     borderRadius: 14,
     paddingHorizontal: 14,
-    paddingVertical: 13,
-    gap: 10,
+    height: 48,
   },
   input: {
     flex: 1,
+    fontFamily: skyFonts.regular,
     fontSize: 15,
-    color: '#FFFFFF',
-    padding: 0,
+    color: skyColors.textNavy,
   },
-  ctaWrapper: {
-    borderRadius: 16,
-    overflow: 'hidden',
-    marginTop: 4,
-    shadowColor: '#2563EB',
-    shadowOffset: { width: 0, height: 6 },
-    shadowOpacity: 0.5,
-    shadowRadius: 14,
-    elevation: 8,
-  },
+  ctaWrapper: { borderRadius: 999, overflow: 'hidden', marginTop: 6 },
   ctaGradient: {
-    paddingVertical: 15,
+    height: 52,
+    borderRadius: 999,
     alignItems: 'center',
     justifyContent: 'center',
   },
   ctaText: {
+    fontFamily: skyFonts.bold,
     fontSize: 15,
-    fontWeight: '800',
     color: '#FFFFFF',
-    letterSpacing: 0.2,
   },
   dividerRow: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: 10,
+    marginVertical: 16,
   },
-  dividerLine: {
-    flex: 1,
-    height: 1,
-    backgroundColor: 'rgba(255, 255, 255, 0.12)',
-  },
+  dividerLine: { flex: 1, height: 1, backgroundColor: '#E2EEFC' },
   dividerText: {
+    fontFamily: skyFonts.medium,
     fontSize: 12,
-    color: '#475569',
-    fontWeight: '500',
+    color: skyColors.textTertiary,
   },
-  oauthRow: {
-    flexDirection: 'row',
-    gap: 12,
-  },
+  oauthRow: { flexDirection: 'row', gap: 10 },
   oauthBtn: {
     flex: 1,
+    height: 48,
+    borderRadius: 999,
+    backgroundColor: '#FFFFFF',
+    borderWidth: 1.5,
+    borderColor: '#DCE7F5',
     alignItems: 'center',
     justifyContent: 'center',
-    paddingVertical: 12,
-    borderRadius: 14,
-    backgroundColor: 'rgba(255, 255, 255, 0.9)',
-    borderWidth: 1,
-    borderColor: 'rgba(255, 255, 255, 0.3)',
   },
   oauthBtnApple: {
-    backgroundColor: '#1A1A1A',
-    borderColor: 'rgba(255, 255, 255, 0.1)',
+    backgroundColor: '#041E3A',
+    borderColor: '#041E3A',
   },
   oauthBtnText: {
+    fontFamily: skyFonts.semiBold,
     fontSize: 14,
-    fontWeight: '700',
-    color: '#0F172A',
+    color: skyColors.textNavy,
   },
   footerRow: {
     flexDirection: 'row',
     justifyContent: 'center',
+    alignItems: 'center',
     gap: 6,
-    marginTop: 28,
+    marginTop: 20,
   },
   footerText: {
+    fontFamily: skyFonts.regular,
     fontSize: 14,
-    color: '#64748B',
+    color: skyColors.textSecondary,
   },
   footerLink: {
+    fontFamily: skyFonts.bold,
     fontSize: 14,
-    fontWeight: '800',
-    color: '#38BDF8',
+    color: skyColors.primaryBlue,
   },
 });

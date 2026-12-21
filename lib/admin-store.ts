@@ -1,7 +1,7 @@
 'use client'
 
 import { useState, useEffect, useCallback } from 'react'
-import { getClientAdminHeaders } from './admin-auth'
+import { getClientAdminHeaders } from './admin-auth-client'
 
 export interface AchievementBadge {
   id: string
@@ -49,6 +49,7 @@ export interface SpinalStretch {
   id: string
   title: string
   category: 'Height Growth' | 'Strength' | 'Posture'
+  tag?: string
   targetZone: 'Lumbar Decompression' | 'Thoracic Expansion' | 'Cervical Alignment' | 'Pelvic Neutralization' | string
   durationSeconds: number
   intensity: 'Beginner' | 'Intermediate' | 'Advanced'
@@ -65,6 +66,8 @@ export interface FoodItem {
   id: string
   name: string
   servingSize: string
+  baseQuantity?: number
+  unitLabel?: string
   category: 'High Protein' | 'Bone Mineralization' | 'Bedtime Anabolic' | 'Growth Micronutrients'
   calories: number
   protein: number
@@ -74,6 +77,8 @@ export interface FoodItem {
   zinc: number
   vitaminD3: number
   clinicalRationale: string
+  source?: string
+  isVerified?: boolean
   active: boolean
   image_url?: string
 }
@@ -1338,6 +1343,10 @@ export function useAdminData() {
           setPayments(data.payments)
           try { localStorage.setItem('gotall_admin_payments', JSON.stringify(data.payments)) } catch {}
         }
+        if (data?.aiChips && Array.isArray(data.aiChips) && data.aiChips.length > 0) {
+          setAiChips(data.aiChips)
+          try { localStorage.setItem('gotall_admin_aichips', JSON.stringify(data.aiChips)) } catch {}
+        }
       }
 
       if (mealsRes.ok) {
@@ -1423,6 +1432,7 @@ export function useAdminData() {
   const syncToSupabase = (entity: string, items: any[]) => {
     fetch('/api/admin/sync', {
       method: 'POST',
+      credentials: 'include',
       headers: getClientAdminHeaders({ 'Content-Type': 'application/json' }),
       body: JSON.stringify({ entity, items }),
     }).catch((err) => console.warn(`Failed saving ${entity} to Supabase:`, err))
@@ -1487,6 +1497,7 @@ export function useAdminData() {
     try {
       localStorage.setItem('gotall_admin_aichips', JSON.stringify(newChips))
     } catch (e) {}
+    syncToSupabase('ai_chips', newChips)
   }
 
   const savePlans = (newPlans: SubscriptionPlan[]) => {

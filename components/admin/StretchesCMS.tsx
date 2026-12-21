@@ -726,10 +726,9 @@ export function StretchesCMS({
   }
 
   const sendDeleteSync = (entity: string, id: string) => {
-    const token = typeof window !== 'undefined' ? sessionStorage.getItem('gotall_admin_token') || 'GoTall@Admin2026' : ''
     fetch(`/api/admin/sync?entity=${entity}&id=${encodeURIComponent(id)}`, {
       method: 'DELETE',
-      headers: { 'x-admin-token': token },
+      credentials: 'include',
     }).catch((err) => console.warn(`Failed deleting ${entity} from Supabase:`, err))
   }
 

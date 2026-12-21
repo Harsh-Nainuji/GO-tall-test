@@ -30,6 +30,22 @@ jest.mock('expo-constants', () => ({
   __esModule: true,
   default: { expoConfig: { extra: {} } },
 }));
+jest.mock('expo-web-browser', () => ({
+  maybeCompleteAuthSession: jest.fn(),
+  openAuthSessionAsync: jest.fn(),
+}));
+jest.mock('expo-apple-authentication', () => ({
+  isAvailableAsync: jest.fn(async () => false),
+  signInAsync: jest.fn(),
+  AppleAuthenticationScope: { FULL_NAME: 0, EMAIL: 1 },
+}));
+jest.mock('expo-crypto', () => ({
+  digestStringAsync: jest.fn(async () => 'mock-nonce'),
+  CryptoDigestAlgorithm: { SHA256: 'SHA-256' },
+}));
+jest.mock('expo-auth-session', () => ({
+  makeRedirectUri: jest.fn(() => 'tallgrame://auth/callback'),
+}));
 
 const mockRcLogIn = jest.fn();
 const mockRcLogOut = jest.fn();

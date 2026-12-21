@@ -155,3 +155,150 @@ export const typography = {
     textTransform: 'uppercase' as const,
   },
 } as const;
+
+// ============================================================================
+// Tallgrame Redesign — Sky Clinical Light Design System (Phase 1)
+// Coexists alongside legacy tokens so existing screens remain untouched until
+// their individual redesign phase.
+// ============================================================================
+
+export const skyColors = {
+  bgApp: '#F3F8FF',
+  surfaceWhite: '#FFFFFF',
+  surfaceTint: '#EBF4FE',
+  trackBlue: '#E2EEFC',
+  primaryBlue: '#158DF2',
+  primaryBlueLight: '#2B9BF7',
+  primaryBlueDark: '#0E7AE0',
+  textNavy: '#041E3A',
+  textSecondary: '#5A7189',
+  textTertiary: '#8A9EB3',
+  borderSubtle: 'rgba(4, 30, 58, 0.06)',
+  borderInput: '#DCE7F5',
+  borderStrong: '#CBD9EA',
+  dangerRed: '#E11D48',
+  dangerSoft: '#FFE4E9',
+  amber: '#F59E0B',
+  amberSoft: '#FEF3C7',
+  successGreen: '#10B981',
+  successSoft: '#D1FAE5',
+} as const;
+
+export const skyGradients = {
+  primaryCta: ['#2B9BF7', '#158DF2'] as const,
+  heroGlow: ['rgba(21, 141, 242, 0.14)', 'rgba(243, 248, 255, 0)'] as const,
+} as const;
+
+export const skyRadii = {
+  sm: 12,
+  md: 16,
+  lg: 22,
+  xl: 28,
+  sheet: 34,
+  pill: 9999,
+} as const;
+
+export const skyShadows = {
+  sm: {
+    shadowColor: '#041E3A',
+    shadowOffset: { width: 0, height: 2 },
+    shadowOpacity: 0.04,
+    shadowRadius: 10,
+    elevation: 2,
+  },
+  card: {
+    shadowColor: '#041E3A',
+    shadowOffset: { width: 0, height: 8 },
+    shadowOpacity: 0.05,
+    shadowRadius: 24,
+    elevation: 4,
+  },
+  cta: {
+    shadowColor: '#158DF2',
+    shadowOffset: { width: 0, height: 10 },
+    shadowOpacity: 0.26,
+    shadowRadius: 20,
+    elevation: 6,
+  },
+  nav: {
+    shadowColor: '#041E3A',
+    shadowOffset: { width: 0, height: 14 },
+    shadowOpacity: 0.12,
+    shadowRadius: 32,
+    elevation: 10,
+  },
+} as const;
+
+export const skyFonts = {
+  regular: 'Outfit_400Regular',
+  medium: 'Outfit_500Medium',
+  semiBold: 'Outfit_600SemiBold',
+  bold: 'Outfit_700Bold',
+  extraBold: 'Outfit_800ExtraBold',
+} as const;
+
+export const skyTypography = {
+  heroTimer: {
+    fontFamily: skyFonts.extraBold,
+    fontSize: 56,
+    lineHeight: 62,
+    letterSpacing: -1.2,
+    color: skyColors.textNavy,
+    fontVariant: ['tabular-nums' as const],
+  },
+  heroMetric: {
+    fontFamily: skyFonts.extraBold,
+    fontSize: 38,
+    lineHeight: 44,
+    letterSpacing: -0.8,
+    color: skyColors.textNavy,
+    fontVariant: ['tabular-nums' as const],
+  },
+  pageTitle: {
+    fontFamily: skyFonts.bold,
+    fontSize: 26,
+    lineHeight: 32,
+    letterSpacing: -0.5,
+    color: skyColors.textNavy,
+  },
+  sectionTitle: {
+    fontFamily: skyFonts.bold,
+    fontSize: 18,
+    lineHeight: 24,
+    letterSpacing: -0.3,
+    color: skyColors.textNavy,
+  },
+  cardTitle: {
+    fontFamily: skyFonts.semiBold,
+    fontSize: 16,
+    lineHeight: 22,
+    color: skyColors.textNavy,
+  },
+  body: {
+    fontFamily: skyFonts.regular,
+    fontSize: 14,
+    lineHeight: 20,
+    color: skyColors.textSecondary,
+  },
+  bodyMedium: {
+    fontFamily: skyFonts.medium,
+    fontSize: 14,
+    lineHeight: 20,
+    color: skyColors.textNavy,
+  },
+  caption: {
+    fontFamily: skyFonts.medium,
+    fontSize: 12,
+    lineHeight: 16,
+    color: skyColors.textTertiary,
+  },
+} as const;
+
+export const skyTheme = {
+  colors: skyColors,
+  gradients: skyGradients,
+  radii: skyRadii,
+  shadows: skyShadows,
+  fonts: skyFonts,
+  typography: skyTypography,
+} as const;

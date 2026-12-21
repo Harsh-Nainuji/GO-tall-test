@@ -6,35 +6,77 @@
     "orientation": "portrait",
     "icon": "./assets/icon.png",
     "scheme": "tallgrame",
-    "userInterfaceStyle": "automatic",
+    "userInterfaceStyle": "light",
     "jsEngine": "hermes",
     "newArchEnabled": true,
     "privacy": "unlisted",
-    "platforms": ["ios", "android", "web"],
+    "platforms": [
+      "ios",
+      "android",
+      "web"
+    ],
     "githubUrl": "",
     "splash": {
       "image": "./assets/splash.png",
       "resizeMode": "contain",
-      "backgroundColor": "#ffffff"
+      "backgroundColor": "#F3F8FF"
     },
     "ios": {
       "supportsTablet": false,
+      "usesAppleSignIn": true,
       "bundleIdentifier": "com.tallgrame.app",
       "buildNumber": "3",
       "jsEngine": "hermes",
-      "associatedDomains": ["applinks:tallgrame.app"],
+      "associatedDomains": [
+        "applinks:tallgrame.app"
+      ],
       "config": {
         "usesNonExemptEncryption": false
       },
+      "privacyManifests": {
+        "NSPrivacyTracking": false,
+        "NSPrivacyTrackingDomains": [],
+        "NSPrivacyAccessedAPITypes": [
+          {
+            "NSPrivacyAccessedAPIType": "NSPrivacyAccessedAPICategoryUserDefaults",
+            "NSPrivacyAccessedAPITypeReasons": [
+              "CA92.1"
+            ]
+          },
+          {
+            "NSPrivacyAccessedAPIType": "NSPrivacyAccessedAPICategoryFileTimestamp",
+            "NSPrivacyAccessedAPITypeReasons": [
+              "C617.1"
+            ]
+          },
+          {
+            "NSPrivacyAccessedAPIType": "NSPrivacyAccessedAPICategorySystemBootTime",
+            "NSPrivacyAccessedAPITypeReasons": [
+              "35F9.1"
+            ]
+          }
+        ],
+        "NSPrivacyCollectedDataTypes": [
+          {
+            "NSPrivacyCollectedDataType": "NSPrivacyCollectedDataTypeEmailAddress",
+            "NSPrivacyCollectedDataTypeLinked": true,
+            "NSPrivacyCollectedDataTypeTracking": false,
+            "NSPrivacyCollectedDataTypePurposes": [
+              "NSPrivacyCollectedDataTypePurposeAppFunctionality"
+            ]
+          },
+          {
+            "NSPrivacyCollectedDataType": "NSPrivacyCollectedDataTypeHealthAndFitness",
+            "NSPrivacyCollectedDataTypeLinked": true,
+            "NSPrivacyCollectedDataTypeTracking": false,
+            "NSPrivacyCollectedDataTypePurposes": [
+              "NSPrivacyCollectedDataTypePurposeAppFunctionality"
+            ]
+          }
+        ]
+      },
       "infoPlist": {
-        "NSSpeechRecognitionUsageDescription": "Tallgrame uses speech features to read personalized clinical stature guidance aloud.",
-        "NSMicrophoneUsageDescription": "Tallgrame uses microphone access for stature inquiry interactions.",
-        "NSCameraUsageDescription": "Tallgrame may use your camera to track posture alignment and spinal decompression.",
-        "NSPhotoLibraryUsageDescription": "Tallgrame accesses your photo library to save and track growth milestone progress.",
-        "NSUserNotificationUsageDescription": "Tallgrame sends reminders for your sleep and stretch routines.",
-        "NSHealthShareUsageDescription": "Tallgrame reads health data to personalize your growth plan.",
-        "NSHealthUpdateUsageDescription": "Tallgrame writes workout and sleep data to Apple Health.",
-        "NSFaceIDUsageDescription": "Tallgrame uses Face ID for secure sign-in.",
+        "NSUserNotificationUsageDescription": "Tallgrame sends optional reminders for your sleep, hydration, and stretch routines.",
         "ITSAppUsesNonExemptEncryption": false,
         "NSAppTransportSecurity": {
           "NSAllowsArbitraryLoads": false
@@ -48,16 +90,13 @@
       "softwareKeyboardLayoutMode": "resize",
       "adaptiveIcon": {
         "foregroundImage": "./assets/adaptive-icon.png",
-        "backgroundColor": "#ffffff"
+        "backgroundColor": "#F3F8FF"
       },
       "permissions": [
         "android.permission.INTERNET",
         "android.permission.ACCESS_NETWORK_STATE",
         "android.permission.VIBRATE",
-        "android.permission.CAMERA",
         "android.permission.RECEIVE_BOOT_COMPLETED",
-        "android.permission.USE_FINGERPRINT",
-        "android.permission.USE_BIOMETRIC",
         "android.permission.POST_NOTIFICATIONS"
       ],
       "intentFilters": [
@@ -69,7 +108,10 @@
               "scheme": "tallgrame"
             }
           ],
-          "category": ["BROWSABLE", "DEFAULT"]
+          "category": [
+            "BROWSABLE",
+            "DEFAULT"
+          ]
         },
         {
           "action": "VIEW",
@@ -80,7 +122,10 @@
               "host": "tallgrame.app"
             }
           ],
-          "category": ["BROWSABLE", "DEFAULT"]
+          "category": [
+            "BROWSABLE",
+            "DEFAULT"
+          ]
         }
       ]
     },
@@ -94,7 +139,18 @@
       "expo-asset",
       "expo-font",
       "expo-splash-screen",
-      "expo-status-bar"
+      "expo-status-bar",
+      [
+        "expo-build-properties",
+        {
+          "android": {
+            "enableMinifyInReleaseBuilds": true,
+            "enableShrinkResourcesInReleaseBuilds": true,
+            "useLegacyPackaging": false
+          }
+        }
+      ],
+      "expo-web-browser"
     ],
     "experiments": {
       "typedRoutes": true
@@ -107,8 +163,7 @@
       },
       "eas": {
         "projectId": "aa82005f-4831-45b5-88c7-517fec06993d"
-      },
-      "androidGoogleServicesNote": "Add google-services.json from Firebase before production build"
+      }
     },
     "owner": "harsh-n"
   }

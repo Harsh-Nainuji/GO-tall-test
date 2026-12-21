@@ -134,16 +134,13 @@ export async function uploadExerciseMedia(
   // 1. Try server-side upload endpoint (uses Service Role Key to bypass any RLS or CORS issues)
   if (typeof window !== 'undefined') {
     try {
-      const token = sessionStorage.getItem('gotall_admin_token') || 'GoTall@Admin2026'
       const formData = new FormData()
       formData.append('file', file)
       formData.append('folder', folder)
 
       const res = await fetch('/api/admin/upload-media', {
         method: 'POST',
-        headers: {
-          'x-admin-token': token,
-        },
+        credentials: 'include',
         body: formData,
       })
 

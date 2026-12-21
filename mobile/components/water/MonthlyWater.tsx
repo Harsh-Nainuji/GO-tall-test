@@ -71,7 +71,7 @@ export default function MonthlyWater({ visible, onClose }: MonthlyWaterProps) {
   const selectedDayTotal = selectedDayLogs.reduce((sum, l) => sum + l.amount_ml, 0);
 
   return (
-    <BottomSheet visible={visible} onClose={onClose} title="Monthly Water Log">
+    <BottomSheet visible={visible} onClose={onClose} title="Monthly Water Log" variant="sky">
       <ScrollView showsVerticalScrollIndicator={false} contentContainerStyle={styles.container}>
         {/* Month Switcher Header */}
         <View style={styles.headerRow}>
