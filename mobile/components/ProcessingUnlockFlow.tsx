@@ -63,10 +63,9 @@ export default function ProcessingUnlockFlow({
   const holdProgress = useSharedValue(0);
   const holdTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
-  const isFemale = gender === 'female';
-  const primaryColor = isFemale ? '#B28EF0' : '#1D4ED8';
-  const glowColor = isFemale ? 'rgba(178, 142, 240, 0.35)' : 'rgba(29, 78, 216, 0.35)';
-  const softBg = isFemale ? '#F5F0FD' : '#EFF6FF';
+  const primaryColor = '#158DF2';
+  const glowColor = 'rgba(21, 141, 242, 0.30)';
+  const softBg = '#EBF4FE';
 
   // Floating particles & glowing effect setup
   useEffect(() => {
@@ -261,14 +260,14 @@ export default function ProcessingUnlockFlow({
             <View
               style={[
                 styles.dashedArcRing,
-                { borderColor: isFemale ? 'rgba(178, 142, 240, 0.45)' : 'rgba(29, 78, 216, 0.45)' },
+                { borderColor: 'rgba(21, 141, 242, 0.35)' },
               ]}
             />
 
             {/* Floating Orbiting Quantum Particles */}
             <Animated.View style={[styles.particleNode, particle1Style, { backgroundColor: primaryColor }]} />
-            <Animated.View style={[styles.particleNode, particle2Style, { backgroundColor: isFemale ? '#C084FC' : '#60A5FA' }]} />
-            <Animated.View style={[styles.particleNode, particle3Style, { backgroundColor: isFemale ? '#E9D5FF' : '#93C5FD' }]} />
+            <Animated.View style={[styles.particleNode, particle2Style, { backgroundColor: '#2B9BF7' }]} />
+            <Animated.View style={[styles.particleNode, particle3Style, { backgroundColor: '#93C5FD' }]} />
 
             {/* Central Solid Hub */}
             <View style={styles.centerHub}>
@@ -361,7 +360,7 @@ export default function ProcessingUnlockFlow({
                 style={[
                   styles.pulseOuterRing,
                   ringAnimStyle,
-                  { borderColor: isHolding ? primaryColor : isFemale ? '#C084FC' : '#60A5FA' },
+                  { borderColor: isHolding ? primaryColor : '#2B9BF7' },
                 ]}
               />
 
@@ -379,7 +378,7 @@ export default function ProcessingUnlockFlow({
                   style={[
                     styles.holdFillOverlay,
                     fillAnimStyle,
-                    { backgroundColor: isFemale ? 'rgba(178, 142, 240, 0.35)' : 'rgba(29, 78, 216, 0.28)' },
+                    { backgroundColor: 'rgba(21, 141, 242, 0.25)' },
                   ]}
                 />
                 <Fingerprint

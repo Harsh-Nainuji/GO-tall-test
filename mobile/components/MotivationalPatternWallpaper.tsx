@@ -12,9 +12,7 @@ export default function MotivationalPatternWallpaper({
   opacity = 0.22,
   color,
 }: MotivationalPatternWallpaperProps) {
-  const gender = useAppStore((state) => state.quizData?.gender);
-  const isFemale = gender === 'female';
-  const themeColor = color || (isFemale ? '#F43F5E' : '#2563EB');
+  const themeColor = color || '#158DF2';
 
   return (
     <View style={[StyleSheet.absoluteFill, { opacity }]} pointerEvents="none">

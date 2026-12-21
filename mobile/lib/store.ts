@@ -1183,6 +1183,12 @@ interface AppState {
   // Sleep tracking state
   sleepLogs: SleepLog[];
   sleepTargetHours: number;
+  customNutritionTargets?: {
+    calories?: number;
+    protein?: number;
+    carbs?: number;
+    fat?: number;
+  } | null;
 
   // Authentication state
   user: UserProfile | null;
@@ -1237,6 +1243,12 @@ interface AppState {
   addSleepLog: (log: Omit<SleepLog, 'id' | 'timestamp'>) => void;
   deleteSleepLog: (id: string) => void;
   setSleepTargetHours: (hrs: number) => void;
+  setCustomNutritionTargets: (targets: {
+    calories?: number;
+    protein?: number;
+    carbs?: number;
+    fat?: number;
+  } | null) => void;
   hydrateUserData: (userId: string) => Promise<void>;
   setUser: (user: UserProfile | null) => void;
   signOut: () => void;
@@ -1532,6 +1544,7 @@ export const useAppStore = create<AppState>()(
       // Sleep tracking state (fresh starter state)
       sleepLogs: [],
       sleepTargetHours: 8.5,
+      customNutritionTargets: null,
 
       // Daily Protocol To-Dos State
       todos: INITIAL_DAILY_TODOS,
@@ -2340,6 +2353,18 @@ export const useAppStore = create<AppState>()(
         }
       },
 
+      setCustomNutritionTargets: (targets) => {
+        if (!targets) {
+          set({ customNutritionTargets: null });
+          return;
+        }
+        set((state) => ({
+          customNutritionTargets: {
+            ...(state.customNutritionTargets || {}),
+            ...targets,
+          },
+        }));
+      },
       setSleepTargetHours: (hrs) => {
         set({ sleepTargetHours: hrs });
       },
@@ -3300,6 +3325,7 @@ export const useAppStore = create<AppState>()(
         hasAcceptedHealthDisclaimer: state.hasAcceptedHealthDisclaimer,
         sleepLogs: state.sleepLogs,
         sleepTargetHours: state.sleepTargetHours,
+        customNutritionTargets: state.customNutritionTargets,
         todos: state.todos,
         user: state.user,
         categories: state.categories,

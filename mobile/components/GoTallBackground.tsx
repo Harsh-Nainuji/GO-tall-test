@@ -2,7 +2,7 @@ import React from 'react';
 import { View, StyleSheet, StyleProp, ViewStyle } from 'react-native';
 import { LinearGradient } from 'expo-linear-gradient';
 import MotivationalPatternWallpaper from './MotivationalPatternWallpaper';
-import { useAppStore } from '../lib/store';
+import { skyColors } from '../lib/theme';
 
 interface GoTallBackgroundProps {
   children?: React.ReactNode;
@@ -13,45 +13,26 @@ interface GoTallBackgroundProps {
 }
 
 /**
- * GoTall Apple-Inspired Luminous Ambient Background System
- * 1. Base clean white-to-slate canvas (#FFFFFF -> soft tint)
- * 2. Subtle fitness & spine motivational wallpaper pattern (WhatsApp-inspired)
- * 3. Bottom-edge ambient glow radiating upward:
- *    - Female: Soft Lavender to Radiant #B28EF0
- *    - Male: High-Saturation Royal Cobalt #1D4ED8
+ * Tallgrame Unified Sky-Blue Ambient Background
+ * Uses a single consistent sky-blue theme (#F3F8FF -> #FFFFFF with #158DF2 soft glow)
+ * regardless of user gender.
  */
 export default function GoTallBackground({
   children,
   variant = 'pattern',
   style,
-  patternOpacity = 0.20,
-  gender: genderProp,
+  patternOpacity = 0.14,
 }: GoTallBackgroundProps) {
-  const storeGender = useAppStore((state) => state.quizData?.gender);
-  const activeGender = genderProp || storeGender;
-  const isFemale = activeGender === 'female';
-
-  const baseColors = isFemale
-    ? (['#FFFFFF', '#FAF5FF', '#F3E8FF'] as const)
-    : (['#FFFFFF', '#F0F6FF', '#E0EDFE'] as const);
-
-  const glowColors = isFemale
-    ? ([
-        'transparent',
-        'rgba(243, 232, 255, 0.12)',
-        'rgba(216, 187, 248, 0.20)',
-        'rgba(178, 142, 240, 0.28)',
-      ] as const)
-    : ([
-        'transparent',
-        'rgba(219, 234, 254, 0.15)',
-        'rgba(147, 197, 253, 0.22)',
-        'rgba(59, 130, 246, 0.25)',
-      ] as const);
+  const baseColors = [skyColors.bgApp, '#F7FAFF', '#EBF4FE'] as const;
+  const glowColors = [
+    'transparent',
+    'rgba(21, 141, 242, 0.05)',
+    'rgba(43, 155, 247, 0.10)',
+    'rgba(21, 141, 242, 0.14)',
+  ] as const;
 
   return (
     <View style={[styles.container, style]}>
-      {/* 1. Base Gradient Canvas */}
       <LinearGradient
         colors={baseColors}
         locations={[0.0, 0.55, 1.0]}
@@ -60,22 +41,19 @@ export default function GoTallBackground({
         style={StyleSheet.absoluteFill}
       />
 
-      {/* 2. Motivational Line-Art Wallpaper Pattern */}
       {variant === 'pattern' && (
         <MotivationalPatternWallpaper opacity={patternOpacity} />
       )}
 
-      {/* 3. Luminous Bottom-Edge Ambient Glow (Adaptive Gender Theming) */}
       <LinearGradient
         colors={glowColors}
-        locations={[0.0, 0.38, 0.68, 0.88, 1.0]}
+        locations={[0.0, 0.4, 0.72, 1.0]}
         start={{ x: 0.5, y: 0.0 }}
         end={{ x: 1.0, y: 1.0 }}
         style={styles.ambientBottomGlow}
         pointerEvents="none"
       />
 
-      {/* 4. Foreground Content */}
       {children}
     </View>
   );
@@ -85,13 +63,13 @@ const styles = StyleSheet.create({
   container: {
     flex: 1,
     position: 'relative',
-    backgroundColor: '#FFFFFF',
+    backgroundColor: skyColors.bgApp,
   },
   ambientBottomGlow: {
     position: 'absolute',
     left: 0,
     right: 0,
     bottom: 0,
-    height: '24%',
+    height: '45%',
   },
 });

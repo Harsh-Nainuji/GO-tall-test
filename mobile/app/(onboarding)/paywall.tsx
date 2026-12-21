@@ -1,1030 +1,396 @@
-import React, { useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import {
-  View,
-  Text,
-  TouchableOpacity,
+  ActivityIndicator,
   ScrollView,
   StyleSheet,
-  ActivityIndicator,
-  Alert,
+  Text,
+  TouchableOpacity,
+  View,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
-import { useRouter } from 'expo-router';
+import { StatusBar } from 'expo-status-bar';
 import { LinearGradient } from 'expo-linear-gradient';
-import {
-  X,
-  Check,
-  ArrowRight,
-  ShieldCheck,
-  Zap,
-  Lock,
-  Dna,
-  Sparkles,
-} from 'lucide-react-native';
-import Animated, { FadeInDown } from 'react-native-reanimated';
-import * as Haptics from 'expo-haptics';
+import { useRouter } from 'expo-router';
+import { Lock, X, Zap } from 'lucide-react-native';
+import Animated, { useReducedMotion } from 'react-native-reanimated';
 
 import { useAppStore } from '../../lib/store';
 import {
-  initRevenueCat,
   getRevenueCatOfferings,
+  initRevenueCat,
   purchaseRevenueCatPackage,
   restoreRevenueCatPurchases,
 } from '../../lib/revenuecat';
-import GlassCard from '../../components/GlassCard';
-import GlassButton from '../../components/GlassButton';
-import GlassBackgroundCanvas from '../../components/GlassBackgroundCanvas';
-import AuthModal from '../../components/AuthModal';
-import { getAdvisorPersona } from '../../lib/advisorPersona';
-import { detectUserCurrency, formatMonthlyEquivalent, formatPlanPrice } from '../../lib/currency';
-
-const COMPARISON_ROWS = [
-  { feature: 'Dr. Jack AI Growth Chat Quota', free: '5/day', monthly: '20/day', annual: '50/day', lifetime: '100/day' },
-  { feature: 'Spinal Decompression Protocol', free: '2 Weeks', monthly: 'Full 6 Wks', annual: 'Full 6 Wks', lifetime: 'Full 6 Wks' },
-  { feature: 'Somatotropin (hGH) Pulse Sync', free: false, monthly: true, annual: true, lifetime: true },
-  { feature: 'Clinical Bone Nutrition Matrix', free: false, monthly: true, annual: true, lifetime: true },
-  { feature: 'Tanner-Whitehouse Biological Calc', free: true, monthly: true, annual: true, lifetime: true },
-  { feature: 'AI Pelvic Posture Calibration', free: false, monthly: true, annual: true, lifetime: true },
-  { feature: 'Height Trajectory Scans', free: '1 Baseline', monthly: 'Monthly', annual: 'Unlimited', lifetime: 'Unlimited' },
-  { feature: 'VIP Priority Cloud Sync', free: false, monthly: true, annual: true, lifetime: true },
-  { feature: 'Recurring Charges', free: '$0 Forever', monthly: '$9.99/mo', annual: '$4.99/mo', lifetime: 'Zero (One-Time)' },
-];
-
-const PLAN_FEATURES = {
-  annual: [
-    '50 Dr. Jack AI Growth chats per day',
-    'Complete 6-week progressive spinal decompression protocol',
-    'Nocturnal Somatotropin (hGH) peak pulse synchronization',
-    'Clinical bone mineralization & bedtime casein timing',
-    'AI-powered pelvic & cervical posture calibration',
-    'Save 50% ($4.99/mo billed $59.99/year)',
-  ],
-  monthly: [
-    '20 Dr. Jack AI Growth chats per day',
-    'Complete 6-week progressive spinal decompression protocol',
-    'Nocturnal Somatotropin (hGH) peak pulse synchronization',
-    'Clinical bone mineralization nutrition matrix',
-    'Cancel anytime with zero recurring commitment',
-  ],
-  lifetime: [
-    '100 Dr. Jack AI Growth chats per day',
-    'Permanent lifetime access to all 6-week protocols',
-    'Nocturnal Somatotropin (hGH) peak pulse synchronization',
-    'Clinical bone mineralization & bedtime casein timing',
-    'Unlimited height trajectory recalculations forever',
-    'One-time payment with zero recurring charges',
-  ],
-  free: [
-    '5 Dr. Jack AI Growth chats per day',
-    '2-week baseline spinal decompression routine',
-    'Tanner-Whitehouse III biometric calculations',
-    'Daily water intake & streak logging',
-  ],
-};
+import { detectUserCurrency } from '../../lib/currency';
+import { mapPlansForDisplay } from '../../lib/plans-mapper';
+import DynamicPlansList from '../../components/plans/DynamicPlansList';
+import SkyRadialGlow from '../../components/sky/SkyRadialGlow';
+import { useSafeLayout } from '../../hooks/useSafeLayout';
+import { choreography, haptics } from '../../lib/animations';
+import { skyColors, skyFonts } from '../../lib/theme';
 
 export default function PaywallScreen() {
   const router = useRouter();
-  const [isAuthModalVisible, setIsAuthModalVisible] = useState(false);
-  const setPremium = useAppStore((state) => state.setPremium);
-  const pendingRegistration = useAppStore((state) => state.pendingRegistration);
-  const user = useAppStore((state) => state.user);
-  const quizData = useAppStore((state) => state.quizData);
-  const persona = getAdvisorPersona(quizData?.gender);
+  const safeLayout = useSafeLayout();
+  const reduceMotion = useReducedMotion();
+
+  const pendingRegistration = useAppStore((s) => s.pendingRegistration);
+  const user = useAppStore((s) => s.user);
+  const liveCatalogPlans = useAppStore((s) => s.liveCatalogPlans);
   const completeSubscriptionAndCreateAccount = useAppStore(
-    (state) => state.completeSubscriptionAndCreateAccount
+    (s) => s.completeSubscriptionAndCreateAccount
   );
 
-  const getPlanFeatures = (planTier: 'annual' | 'monthly' | 'lifetime' | 'free') => {
-    return PLAN_FEATURES[planTier].map((f) => f.replace('Dr. Jack', persona.name));
-  };
-
-  const comparisonRows = COMPARISON_ROWS.map((r) => ({
-    ...r,
-    feature: r.feature.replace('Dr. Jack', persona.name),
-  }));
-
-  const [tier, setTier] = useState<'annual' | 'monthly' | 'lifetime' | 'free'>('annual');
+  const [storePackages, setStorePackages] = useState<any[]>([]);
+  const [selectedId, setSelectedId] = useState<string>('');
   const [isProcessing, setIsProcessing] = useState(false);
-  const [paymentSuccess, setPaymentSuccess] = useState(false);
   const [paymentError, setPaymentError] = useState<string | null>(null);
-  const [rcPackage, setRcPackage] = useState<any>(null);
+  const [paymentSuccess, setPaymentSuccess] = useState(false);
 
-  // If user navigated directly without credentials, guide them back to details first
-  React.useEffect(() => {
+  const userCurrency = useMemo(() => detectUserCurrency(), []);
+
+  const plans = useMemo(
+    () =>
+      mapPlansForDisplay({
+        liveCatalogPlans,
+        storePackages,
+        currency: userCurrency,
+      }),
+    [liveCatalogPlans, storePackages, userCurrency]
+  );
+
+  useEffect(() => {
     if (!pendingRegistration?.email && !user?.isLoggedIn) {
       router.replace('/(onboarding)/details');
     }
   }, [pendingRegistration, user]);
 
-  React.useEffect(() => {
+  useEffect(() => {
     useAppStore.getState().fetchLiveContent().catch(() => {});
     initRevenueCat()
       .then(() => getRevenueCatOfferings())
       .then((offering) => {
-        if (offering && offering.availablePackages.length > 0) {
-          setRcPackage(offering.availablePackages[0]);
+        if (offering?.availablePackages) {
+          setStorePackages(offering.availablePackages);
         }
       })
       .catch(() => {});
   }, []);
 
-  const liveCatalogPlans = useAppStore((state) => state.liveCatalogPlans);
-  const userCurrency = detectUserCurrency();
-
-  const getTierPricing = () => {
-    const matchPlan = (intervalKey: string) =>
-      liveCatalogPlans?.find((p) => p.interval === intervalKey || p.id.includes(intervalKey));
-
-    switch (tier) {
-      case 'annual': {
-        const lp = matchPlan('yearly');
-        const usd = lp && lp.priceUsd > 0 ? lp.priceUsd : 59.99;
-        const inr = lp && lp.priceInr > 0 ? lp.priceInr : 4999;
-        return {
-          id: lp?.id || 'plan_pro_annual',
-          name: lp?.name || 'Tallgrame Pro Annual',
-          display: formatPlanPrice({ priceUsd: usd, priceInr: inr, storePriceString: rcPackage?.product?.priceString, currency: userCurrency }).display,
-          monthlyEquivalent: formatMonthlyEquivalent({ priceUsd: usd, priceInr: inr, interval: 'yearly', currency: userCurrency }),
-          chats: lp ? `${lp.aiChatDailyLimit === -1 ? 'Unlimited' : lp.aiChatDailyLimit} chats/day` : '50 chats/day',
-        };
-      }
-      case 'lifetime': {
-        const lp = matchPlan('lifetime');
-        const usd = lp && lp.priceUsd > 0 ? lp.priceUsd : 149.99;
-        const inr = lp && lp.priceInr > 0 ? lp.priceInr : 12499;
-        return {
-          id: lp?.id || 'plan_lifetime',
-          name: lp?.name || 'Tallgrame Lifetime VIP',
-          display: formatPlanPrice({ priceUsd: usd, priceInr: inr, currency: userCurrency }).display,
-          monthlyEquivalent: 'One-time',
-          chats: lp ? `${lp.aiChatDailyLimit === -1 ? 'Unlimited' : lp.aiChatDailyLimit} chats/day` : '100 chats/day',
-        };
-      }
-      case 'free': {
-        const lp = matchPlan('free');
-        return {
-          id: lp?.id || 'plan_free',
-          name: lp?.name || 'Free Starter',
-          display: formatPlanPrice({ priceUsd: 0, priceInr: 0, currency: userCurrency }).display,
-          monthlyEquivalent: 'Forever',
-          chats: lp ? `${lp.aiChatDailyLimit} chats/day` : '5 chats/day',
-        };
-      }
-      case 'monthly':
-      default: {
-        const lp = matchPlan('monthly');
-        const usd = lp && lp.priceUsd > 0 ? lp.priceUsd : 9.99;
-        const inr = lp && lp.priceInr > 0 ? lp.priceInr : 799;
-        return {
-          id: lp?.id || 'plan_pro_monthly',
-          name: lp?.name || 'Tallgrame Pro Monthly',
-          display: formatPlanPrice({ priceUsd: usd, priceInr: inr, currency: userCurrency }).display,
-          monthlyEquivalent: formatMonthlyEquivalent({ priceUsd: usd, priceInr: inr, interval: 'monthly', currency: userCurrency }),
-          chats: lp ? `${lp.aiChatDailyLimit === -1 ? 'Unlimited' : lp.aiChatDailyLimit} chats/day` : '20 chats/day',
-        };
-      }
+  useEffect(() => {
+    if (plans.length > 0 && !plans.some((p) => p.id === selectedId)) {
+      const preferred =
+        plans.find((p) => p.interval === 'yearly') ||
+        plans.find((p) => !p.isFree) ||
+        plans[0];
+      setSelectedId(preferred.id);
     }
-  };
+  }, [plans, selectedId]);
 
-  const handlePayment = async () => {
+  const selectedPlan = plans.find((p) => p.id === selectedId) || plans[0];
+
+  const handleContinue = async () => {
+    if (!selectedPlan || isProcessing) return;
+    haptics.ctaPress();
+    setIsProcessing(true);
+    setPaymentError(null);
+
     try {
-      Haptics.selectionAsync().catch(() => {});
-      setIsProcessing(true);
-      setPaymentError(null);
-
-      const plan = getTierPricing();
-
-      // If user selected Free Starter plan, create account immediately without billing
-      if (tier === 'free') {
-        await completeSubscriptionAndCreateAccount('free_starter', plan.name);
+      if (selectedPlan.isFree) {
+        await completeSubscriptionAndCreateAccount('free_starter', selectedPlan.name);
         useAppStore.getState().fetchLiveContent().catch(() => {});
         setIsProcessing(false);
         setPaymentSuccess(true);
-        Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success).catch(() => {});
-        setTimeout(() => {
-          router.replace('/(tabs)/home');
-        }, 1000);
+        haptics.success();
+        setTimeout(() => router.replace('/(tabs)/home'), 600);
         return;
       }
 
-      // Find matching package or use available package
-      const offerings = await getRevenueCatOfferings();
-      const rawPackages = offerings?.availablePackages || [];
-      const packages = rawPackages.length > 0 ? rawPackages : [
-        { identifier: '$rc_annual', packageType: 'ANNUAL', product: { identifier: 'yearly' } },
-        { identifier: '$rc_monthly', packageType: 'MONTHLY', product: { identifier: 'monthly' } },
-        { identifier: '$rc_lifetime', packageType: 'LIFETIME', product: { identifier: 'lifetime' } },
-      ];
-      const pkgToBuy =
-        packages.find((p: any) =>
-          tier === 'annual'
-            ? p.identifier.includes('annual') || p.packageType === 'ANNUAL' || p.product?.identifier === 'yearly'
-            : tier === 'lifetime'
-            ? p.identifier.includes('lifetime') || p.packageType === 'LIFETIME' || p.product?.identifier === 'lifetime'
-            : p.identifier.includes('monthly') || p.packageType === 'MONTHLY' || p.product?.identifier === 'monthly'
-        ) || rcPackage || packages[0];
+      const matchedPkg =
+        storePackages.find((pkg: any) => pkg?.product?.identifier === selectedPlan.productId) ||
+        storePackages[0] || {
+          identifier: selectedPlan.productId,
+          product: { identifier: selectedPlan.productId },
+        };
 
-      if (pkgToBuy) {
-        const res = await purchaseRevenueCatPackage(pkgToBuy, user?.id);
-        if (res.success) {
-          const txnId =
-            res.customerInfo?.transactionId ||
-            res.customerInfo?.originalAppUserId ||
-            `rc_${Date.now()}`;
-          await completeSubscriptionAndCreateAccount(txnId, plan.name);
-          useAppStore.getState().fetchLiveContent().catch(() => {});
-          setIsProcessing(false);
-          setPaymentSuccess(true);
-          Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success).catch(() => {});
-          setTimeout(() => {
-            router.replace('/(tabs)/home');
-          }, 1200);
-          return;
-        } else {
-          setIsProcessing(false);
-          setPaymentError(
-            typeof res.error === 'string'
-              ? res.error
-              : 'Payment was not completed. Select your plan when ready to activate.'
-          );
-          return;
-        }
+      const res = await purchaseRevenueCatPackage(matchedPkg, user?.id);
+      if (!res.success) {
+        setIsProcessing(false);
+        setPaymentError(
+          typeof res.error === 'string'
+            ? res.error
+            : 'Payment was not completed. Select a plan when ready or choose Free Starter.'
+        );
+        return;
       }
 
+      const txnId =
+        res.customerInfo?.transactionId ||
+        res.customerInfo?.originalAppUserId ||
+        `rc_${Date.now()}`;
+      await completeSubscriptionAndCreateAccount(txnId, selectedPlan.name);
+      useAppStore.getState().fetchLiveContent().catch(() => {});
       setIsProcessing(false);
-      setPaymentError('Payment service temporarily unavailable. Please try again or select Free Starter.');
+      setPaymentSuccess(true);
+      haptics.success();
+      setTimeout(() => router.replace('/(tabs)/home'), 800);
     } catch (err: any) {
       setIsProcessing(false);
-      if (err?.userCancelled) {
-        setPaymentError('Payment was cancelled. Your card was not charged.');
-        return;
-      }
-      setPaymentError('Payment could not be completed. Please try again or choose Free Starter.');
+      setPaymentError(
+        err?.userCancelled
+          ? 'Payment was cancelled. You were not charged.'
+          : 'Payment could not be completed. Please try again or select Free Starter.'
+      );
     }
   };
 
   const handleRestore = async () => {
-    Haptics.selectionAsync().catch(() => {});
+    haptics.selection();
     setPaymentError(null);
     setIsProcessing(true);
     try {
       const res = await restoreRevenueCatPurchases(user?.id);
-      if (res.success && res.customerInfo) {
-        const { resolveSubscriptionFromCustomerInfo } = require('../../lib/revenuecat');
-        const resolved = resolveSubscriptionFromCustomerInfo(res.customerInfo);
-        if (resolved.isPremium) {
-          await completeSubscriptionAndCreateAccount(
-            res.customerInfo?.originalAppUserId || `rc_restored_${Date.now()}`,
-            resolved.subscriptionTier
-          );
-          useAppStore.getState().fetchLiveContent().catch(() => {});
-          setIsProcessing(false);
-          setPaymentSuccess(true);
-          Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success).catch(() => {});
-          setTimeout(() => {
-            router.replace('/(tabs)/home');
-          }, 1000);
-          return;
-        }
+      if (res.success) {
+        haptics.success();
+        router.replace('/(tabs)/home');
+      } else {
+        setPaymentError(
+          typeof res.error === 'string'
+            ? res.error
+            : 'No active App Store / Play Store subscription found to restore.'
+        );
       }
+    } finally {
       setIsProcessing(false);
-      setPaymentError(
-        typeof res.error === 'string'
-          ? res.error
-          : 'No active App Store / Play Store subscription found to restore.'
-      );
-    } catch {
-      setIsProcessing(false);
-      setPaymentError('Unable to restore purchases right now. Please sign in to recover your account.');
     }
   };
 
   return (
-    <GlassBackgroundCanvas>
-      <SafeAreaView style={styles.safeArea}>
-        {/* Top Floating Close Button */}
-        <View style={styles.topBar}>
-          <View style={styles.trialPill}>
-            <Zap size={12} color="#2563EB" />
-            <Text style={styles.trialPillText}>7-DAY SCIENTIFIC TRIAL</Text>
-          </View>
+    <View style={styles.root}>
+      <StatusBar style="dark" />
+      <SkyRadialGlow heightRatio={0.45} opacity={0.18} />
 
+      <SafeAreaView style={{ flex: 1 }} edges={['top', 'left', 'right']}>
+        {/* Top Bar */}
+        <View style={[styles.topBar, { paddingHorizontal: safeLayout.horizontalPadding }]}>
+          <View style={styles.pillBadge}>
+            <Zap size={12} color={skyColors.primaryBlue} />
+            <Text style={styles.pillBadgeText}>TALLGRAME PLANS</Text>
+          </View>
           <TouchableOpacity
-            style={styles.closeButton}
             onPress={() => router.back()}
+            style={styles.closeBtn}
+            accessibilityRole="button"
             accessibilityLabel="Close paywall"
           >
-            <X size={18} color="#0F172A" />
+            <X size={18} color={skyColors.textNavy} />
           </TouchableOpacity>
         </View>
 
         <ScrollView
-          contentContainerStyle={styles.scrollContent}
+          contentContainerStyle={[
+            styles.scrollContent,
+            {
+              paddingHorizontal: safeLayout.horizontalPadding,
+              paddingBottom: safeLayout.sheetBottomPadding + 32,
+            },
+          ]}
           showsVerticalScrollIndicator={false}
         >
-          {/* Pending Account Notice */}
-          {pendingRegistration?.email && (
-            <View style={styles.pendingAccountPill}>
-              <View style={styles.pendingAccountLeft}>
-                <Lock size={14} color="#0284C7" />
-                <View style={{ flex: 1 }}>
-                  <Text style={styles.pendingAccountLabel}>ACCOUNT READY FOR</Text>
-                  <Text style={styles.pendingAccountEmail} numberOfLines={1}>
-                    {pendingRegistration.name} ({pendingRegistration.email})
-                  </Text>
-                </View>
+          {pendingRegistration?.email ? (
+            <View style={styles.accountBanner}>
+              <Lock size={14} color={skyColors.primaryBlue} />
+              <View style={{ flex: 1 }}>
+                <Text style={styles.accountLabel}>ACCOUNT READY FOR</Text>
+                <Text style={styles.accountEmail} numberOfLines={1}>
+                  {pendingRegistration.name} ({pendingRegistration.email})
+                </Text>
               </View>
-              <TouchableOpacity
-                onPress={() => router.back()}
-                style={styles.editCredentialsButton}
-                activeOpacity={0.7}
-              >
-                <Text style={styles.editCredentialsText}>Edit Details</Text>
+              <TouchableOpacity onPress={() => router.back()}>
+                <Text style={styles.editLink}>Edit</Text>
               </TouchableOpacity>
             </View>
-          )}
+          ) : null}
 
-          {paymentError && (
-            <View style={styles.paymentErrorBanner}>
-              <Text style={styles.paymentErrorText}>{paymentError}</Text>
+          {paymentError ? (
+            <View style={styles.errorBanner}>
+              <Text style={styles.errorText}>{paymentError}</Text>
             </View>
-          )}
+          ) : null}
 
-          {/* Hero Headline */}
-          <View style={styles.heroSection}>
-            <Text style={styles.heroTitle}>
-              Unlock Your Complete{'\n'}Biometric Growth Plan
-            </Text>
-            <Text style={styles.heroSubtitle}>
-              Evidence-based nitrogen retention targets, slow-wave sleep somatotropin optimization, and intervertebral spinal traction routines.
-            </Text>
-          </View>
-
-          {/* Pricing Tiers Hierarchy with Detailed Features */}
-          <Text style={styles.tierSectionTitle}>Choose Your Plan</Text>
-          <View style={styles.tierList}>
-            {/* Annual Plan (Featured) */}
-            <TouchableOpacity
-              key="tier-annual"
-              style={[
-                styles.tierCard,
-                tier === 'annual' ? styles.tierCardActive : styles.tierCardInactive,
-              ]}
-              onPress={() => {
-                setTier('annual');
-                Haptics.selectionAsync().catch(() => {});
-              }}
-              activeOpacity={0.88}
-            >
-              <View style={styles.bestValueBadge}>
-                <Text style={styles.bestValueText}>BEST VALUE • SAVE 50%</Text>
-              </View>
-
-              <View style={styles.tierCardHeader}>
-                <View style={styles.tierRadio}>
-                  {tier === 'annual' && <View style={styles.tierRadioInner} />}
-                </View>
-                <View style={styles.tierLeft}>
-                  <Text style={styles.tierName}>Tallgrame Pro Annual</Text>
-                  <Text style={styles.tierBilling}>$59.99 billed yearly ($4.99/mo) • 50 AI chats/day</Text>
-                </View>
-                <View style={styles.tierRight}>
-                  <Text style={styles.tierPrice}>$4.99</Text>
-                  <Text style={styles.tierPeriod}>/month</Text>
-                </View>
-              </View>
-
-              <View style={styles.tierFeatureBox}>
-                {getPlanFeatures('annual').map((feat, fIdx) => (
-                  <View key={fIdx} style={styles.featureLine}>
-                    <Check size={13} color="#10B981" strokeWidth={2.5} />
-                    <Text style={styles.featureLineText}>{feat}</Text>
-                  </View>
-                ))}
-              </View>
-            </TouchableOpacity>
-
-            {/* Monthly Plan */}
-            <TouchableOpacity
-              key="tier-monthly"
-              style={[
-                styles.tierCard,
-                tier === 'monthly' ? styles.tierCardActive : styles.tierCardInactive,
-              ]}
-              onPress={() => {
-                setTier('monthly');
-                Haptics.selectionAsync().catch(() => {});
-              }}
-              activeOpacity={0.88}
-            >
-              <View style={[styles.bestValueBadge, { backgroundColor: '#0284C7' }]}>
-                <Text style={styles.bestValueText}>FLEXIBLE</Text>
-              </View>
-
-              <View style={styles.tierCardHeader}>
-                <View style={styles.tierRadio}>
-                  {tier === 'monthly' && <View style={styles.tierRadioInner} />}
-                </View>
-                <View style={styles.tierLeft}>
-                  <Text style={styles.tierName}>Tallgrame Pro Monthly</Text>
-                  <Text style={styles.tierBilling}>Cancel anytime • 20 AI chats/day</Text>
-                </View>
-                <View style={styles.tierRight}>
-                  <Text style={styles.tierPrice}>$9.99</Text>
-                  <Text style={styles.tierPeriod}>/month</Text>
-                </View>
-              </View>
-
-              <View style={styles.tierFeatureBox}>
-                {getPlanFeatures('monthly').map((feat, fIdx) => (
-                  <View key={fIdx} style={styles.featureLine}>
-                    <Check size={13} color="#0284C7" strokeWidth={2.5} />
-                    <Text style={styles.featureLineText}>{feat}</Text>
-                  </View>
-                ))}
-              </View>
-            </TouchableOpacity>
-
-            {/* Lifetime Plan */}
-            <TouchableOpacity
-              key="tier-lifetime"
-              style={[
-                styles.tierCard,
-                tier === 'lifetime' ? styles.tierCardActive : styles.tierCardInactive,
-              ]}
-              onPress={() => {
-                setTier('lifetime');
-                Haptics.selectionAsync().catch(() => {});
-              }}
-              activeOpacity={0.88}
-            >
-              <View style={[styles.bestValueBadge, { backgroundColor: '#8B5CF6' }]}>
-                <Text style={styles.bestValueText}>ONE-TIME • VIP</Text>
-              </View>
-
-              <View style={styles.tierCardHeader}>
-                <View style={styles.tierRadio}>
-                  {tier === 'lifetime' && <View style={styles.tierRadioInner} />}
-                </View>
-                <View style={styles.tierLeft}>
-                  <Text style={styles.tierName}>Tallgrame Lifetime VIP</Text>
-                  <Text style={styles.tierBilling}>One-time fee • 100 AI chats/day</Text>
-                </View>
-                <View style={styles.tierRight}>
-                  <Text style={[styles.tierPrice, { color: '#7C3AED' }]}>$149.99</Text>
-                  <Text style={styles.tierPeriod}>forever</Text>
-                </View>
-              </View>
-
-              <View style={styles.tierFeatureBox}>
-                {getPlanFeatures('lifetime').map((feat, fIdx) => (
-                  <View key={fIdx} style={styles.featureLine}>
-                    <Check size={13} color="#7C3AED" strokeWidth={2.5} />
-                    <Text style={styles.featureLineText}>{feat}</Text>
-                  </View>
-                ))}
-              </View>
-            </TouchableOpacity>
-
-            {/* Free Starter Plan */}
-            <TouchableOpacity
-              key="tier-free"
-              style={[
-                styles.tierCard,
-                tier === 'free' ? styles.tierCardActive : styles.tierCardInactive,
-              ]}
-              onPress={() => {
-                setTier('free');
-                Haptics.selectionAsync().catch(() => {});
-              }}
-              activeOpacity={0.88}
-            >
-              <View style={[styles.bestValueBadge, { backgroundColor: '#64748B' }]}>
-                <Text style={styles.bestValueText}>FREE FOREVER</Text>
-              </View>
-
-              <View style={styles.tierCardHeader}>
-                <View style={styles.tierRadio}>
-                  {tier === 'free' && <View style={styles.tierRadioInner} />}
-                </View>
-                <View style={styles.tierLeft}>
-                  <Text style={styles.tierName}>Free Starter</Text>
-                  <Text style={styles.tierBilling}>Essential stature tracking • 5 AI chats/day</Text>
-                </View>
-                <View style={styles.tierRight}>
-                  <Text style={[styles.tierPrice, { color: '#64748B' }]}>$0</Text>
-                  <Text style={styles.tierPeriod}>forever</Text>
-                </View>
-              </View>
-
-              <View style={styles.tierFeatureBox}>
-                {getPlanFeatures('free').map((feat, fIdx) => (
-                  <View key={fIdx} style={styles.featureLine}>
-                    <Check size={13} color="#64748B" strokeWidth={2.5} />
-                    <Text style={styles.featureLineText}>{feat}</Text>
-                  </View>
-                ))}
-              </View>
-            </TouchableOpacity>
-          </View>
-
-          {/* Feature Comparison Matrix */}
-          <GlassCard style={styles.comparisonCard}>
-            <View style={styles.comparisonHeader}>
-              <Dna size={16} color="#2563EB" />
-              <Text style={styles.comparisonTitle}>Side-by-Side Plan Comparison</Text>
-            </View>
-
-            <View style={styles.comparisonTable}>
-              <View style={styles.tableHeaderRow}>
-                <Text style={[styles.tableColHeader, { flex: 2.2 }]}>Feature</Text>
-                <Text style={[styles.tableColHeader, { flex: 1, textAlign: 'center' }]}>Free</Text>
-                <Text style={[styles.tableColHeader, { flex: 1, textAlign: 'center', color: '#0284C7' }]}>Monthly</Text>
-                <Text style={[styles.tableColHeader, { flex: 1, textAlign: 'center', color: '#10B981' }]}>Annual</Text>
-                <Text style={[styles.tableColHeader, { flex: 1, textAlign: 'center', color: '#7C3AED' }]}>VIP</Text>
-              </View>
-
-              {comparisonRows.map((row, idx) => (
-                <View key={idx} style={styles.tableRow}>
-                  <Text style={styles.tableFeatureName} numberOfLines={2}>
-                    {row.feature}
-                  </Text>
-                  <View style={styles.tableIconCell}>
-                    {typeof row.free === 'string' ? (
-                      <Text style={styles.tableValueText}>{row.free}</Text>
-                    ) : row.free ? (
-                      <Check size={12} color="#10B981" strokeWidth={2.5} />
-                    ) : (
-                      <Text style={styles.tableMinusText}>–</Text>
-                    )}
-                  </View>
-                  <View style={styles.tableIconCell}>
-                    {typeof row.monthly === 'string' ? (
-                      <Text style={[styles.tableValueText, { color: '#0284C7' }]}>{row.monthly}</Text>
-                    ) : (
-                      <Check size={12} color="#0284C7" strokeWidth={2.5} />
-                    )}
-                  </View>
-                  <View style={styles.tableIconCell}>
-                    {typeof row.annual === 'string' ? (
-                      <Text style={[styles.tableValueText, { color: '#10B981', fontWeight: '800' }]}>{row.annual}</Text>
-                    ) : (
-                      <Check size={12} color="#10B981" strokeWidth={2.5} />
-                    )}
-                  </View>
-                  <View style={styles.tableIconCell}>
-                    {typeof row.lifetime === 'string' ? (
-                      <Text style={[styles.tableValueText, { color: '#7C3AED', fontWeight: '800' }]}>{row.lifetime}</Text>
-                    ) : (
-                      <Check size={12} color="#7C3AED" strokeWidth={2.5} />
-                    )}
-                  </View>
-                </View>
-              ))}
-            </View>
-          </GlassCard>
-
-          {/* Security & In-App Purchase Guarantee */}
-          <View style={styles.trustBanner}>
-            <Lock size={13} color="#2563EB" />
-            <Text style={styles.trustText}>
-              256-Bit Encrypted Payment • Google Play &amp; Apple Store Safety
-            </Text>
-          </View>
-
-          {/* Primary Action Button */}
           {paymentSuccess ? (
             <View style={styles.successBanner}>
-              <Check size={18} color="#FFFFFF" strokeWidth={3} />
-              <Text style={styles.successText}>Plan Unlocked! Loading Dashboard...</Text>
+              <Text style={styles.successText}>Plan activated! Opening Tallgrame...</Text>
             </View>
-          ) : (
-            <GlassButton
-              onPress={handlePayment}
-              disabled={isProcessing}
-              style={styles.ctaButton}
+          ) : null}
+
+          <Animated.View
+            entering={reduceMotion ? undefined : choreography.hero()}
+            style={styles.hero}
+          >
+            <Text style={styles.heroTitle}>Choose Your Growth Plan</Text>
+            <Text style={styles.heroSub}>
+              Synced live from Tallgrame. Prices automatically reflect your region ({userCurrency === 'INR' ? '₹ INR' : '$ USD'}) or App Store / Play Store checkout.
+            </Text>
+          </Animated.View>
+
+          <DynamicPlansList
+            plans={plans}
+            selectedId={selectedId}
+            onSelect={setSelectedId}
+          />
+
+          <TouchableOpacity
+            onPress={handleContinue}
+            disabled={isProcessing || !selectedPlan}
+            activeOpacity={0.86}
+            style={styles.ctaWrap}
+          >
+            <LinearGradient
+              colors={['#2B9BF7', '#158DF2']}
+              start={{ x: 0, y: 0 }}
+              end={{ x: 1, y: 0 }}
+              style={styles.ctaPill}
             >
-              <LinearGradient
-                colors={tier === 'free' ? ['#0284C7', '#0369A1'] : ['#2563EB', '#1D4ED8']}
-                start={{ x: 0, y: 0 }}
-                end={{ x: 1, y: 0 }}
-                style={StyleSheet.absoluteFill}
-              />
               {isProcessing ? (
-                <ActivityIndicator color="#FFFFFF" size="small" />
+                <ActivityIndicator size="small" color="#FFFFFF" />
               ) : (
-                <>
-                  <Text style={styles.ctaButtonText}>
-                    {tier === 'annual'
-                      ? 'Activate Pro Annual • $59.99/yr ($4.99/mo)'
-                      : tier === 'monthly'
-                      ? 'Activate Pro Monthly • $9.99/mo'
-                      : tier === 'lifetime'
-                      ? 'Activate Lifetime VIP • $149.99'
-                      : 'Activate Free Account (5 AI chats/day)'}
-                  </Text>
-                  <ArrowRight size={18} color="#FFFFFF" strokeWidth={2.5} />
-                </>
+                <Text style={styles.ctaText}>
+                  {selectedPlan?.isFree
+                    ? `Start with ${selectedPlan.name}`
+                    : `Continue — ${selectedPlan?.price || ''} ${selectedPlan?.period || ''}`}
+                </Text>
               )}
-            </GlassButton>
-          )}
+            </LinearGradient>
+          </TouchableOpacity>
 
-          <Text style={styles.termsDisclaimer}>
-            Recurring billing for monthly/annual plans. Cancel anytime from App Store or Play Store subscriptions. Lifetime plan is a one-time charge.
+          <TouchableOpacity onPress={handleRestore} disabled={isProcessing} style={styles.restoreBtn}>
+            <Text style={styles.restoreText}>Restore Purchases</Text>
+          </TouchableOpacity>
+
+          <Text style={styles.legalText}>
+            Subscriptions auto-renew unless cancelled at least 24 hours before the end of the current period. Manage or cancel anytime in App Store or Google Play settings.
           </Text>
-
-          {/* Restore / Sign In Row */}
-          <View style={styles.restoreRow}>
-            <TouchableOpacity onPress={handleRestore} activeOpacity={0.7}>
-              <Text style={styles.restoreLinkText}>Restore Purchases</Text>
-            </TouchableOpacity>
-            <Text style={styles.restoreDivider}>•</Text>
-            <TouchableOpacity onPress={() => setIsAuthModalVisible(true)} activeOpacity={0.7}>
-              <Text style={styles.restoreLinkText}>Already Subscribed? Sign In</Text>
-            </TouchableOpacity>
-          </View>
         </ScrollView>
-
-        <AuthModal
-          visible={isAuthModalVisible}
-          onClose={() => setIsAuthModalVisible(false)}
-          defaultMode="signin"
-          onSuccessRedirect="/(tabs)/home"
-        />
       </SafeAreaView>
-    </GlassBackgroundCanvas>
+    </View>
   );
 }
 
 const styles = StyleSheet.create({
-  safeArea: {
-    flex: 1,
-  },
+  root: { flex: 1, backgroundColor: skyColors.bgApp },
   topBar: {
-    paddingHorizontal: 20,
-    paddingTop: 8,
-    paddingBottom: 10,
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
-  },
-  trialPill: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 6,
-    paddingHorizontal: 12,
-    paddingVertical: 5,
-    borderRadius: 14,
-    backgroundColor: 'rgba(239, 246, 255, 0.9)',
-    borderWidth: 1,
-    borderColor: 'rgba(191, 219, 254, 0.85)',
-  },
-  trialPillText: {
-    fontSize: 10,
-    fontWeight: '800',
-    color: '#1D4ED8',
-    letterSpacing: 0.8,
-  },
-  closeButton: {
-    width: 36,
-    height: 36,
-    borderRadius: 18,
-    backgroundColor: 'rgba(255, 255, 255, 0.85)',
-    borderWidth: 1,
-    borderColor: 'rgba(226, 232, 240, 0.9)',
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  scrollContent: {
-    paddingHorizontal: 20,
-    paddingBottom: 40,
-  },
-  heroSection: {
-    alignItems: 'center',
-    marginVertical: 10,
-  },
-  heroTitle: {
-    fontSize: 23,
-    fontWeight: '900',
-    color: '#0F172A',
-    textAlign: 'center',
-    letterSpacing: -0.5,
-    lineHeight: 29,
-  },
-  heroSubtitle: {
-    fontSize: 11.5,
-    fontWeight: '500',
-    color: '#64748B',
-    textAlign: 'center',
-    marginTop: 5,
-    lineHeight: 17,
-    paddingHorizontal: 8,
-  },
-  tierSectionTitle: {
-    fontSize: 14,
-    fontWeight: '800',
-    color: '#0F172A',
-    marginTop: 10,
-    marginBottom: 10,
-  },
-  tierList: {
-    gap: 12,
-    marginBottom: 14,
-  },
-  tierCard: {
-    padding: 16,
-    borderRadius: 20,
-    borderWidth: 1.5,
-    position: 'relative',
-    gap: 10,
-  },
-  tierCardInactive: {
-    backgroundColor: '#FFFFFF',
-    borderColor: '#E2E8F0',
-  },
-  tierCardActive: {
-    backgroundColor: '#F8FAFC',
-    borderColor: '#2563EB',
-    shadowColor: '#2563EB',
-    shadowOffset: { width: 0, height: 4 },
-    shadowOpacity: 0.12,
-    shadowRadius: 10,
-    elevation: 3,
-  },
-  bestValueBadge: {
-    position: 'absolute',
-    top: -10,
-    right: 18,
-    backgroundColor: '#2563EB',
-    paddingHorizontal: 10,
-    paddingVertical: 3,
-    borderRadius: 10,
-  },
-  bestValueText: {
-    fontSize: 9,
-    fontWeight: '800',
-    color: '#FFFFFF',
-    letterSpacing: 0.8,
-  },
-  tierCardHeader: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    gap: 10,
-  },
-  tierRadio: {
-    width: 20,
-    height: 20,
-    borderRadius: 10,
-    borderWidth: 2,
-    borderColor: '#94A3B8',
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  tierRadioInner: {
-    width: 10,
-    height: 10,
-    borderRadius: 5,
-    backgroundColor: '#2563EB',
-  },
-  tierLeft: {
-    flex: 1,
-  },
-  tierName: {
-    fontSize: 14.5,
-    fontWeight: '800',
-    color: '#0F172A',
-  },
-  tierBilling: {
-    fontSize: 11,
-    fontWeight: '500',
-    color: '#64748B',
-    marginTop: 2,
-  },
-  tierRight: {
-    alignItems: 'flex-end',
-  },
-  tierPrice: {
-    fontSize: 19,
-    fontWeight: '900',
-    color: '#2563EB',
-  },
-  tierPeriod: {
-    fontSize: 10,
-    fontWeight: '700',
-    color: '#94A3B8',
-  },
-  tierFeatureBox: {
-    paddingTop: 8,
-    borderTopWidth: 1,
-    borderTopColor: '#F1F5F9',
-    gap: 6,
-  },
-  featureLine: {
-    flexDirection: 'row',
-    alignItems: 'flex-start',
-    gap: 8,
-  },
-  featureLineText: {
-    fontSize: 11,
-    color: '#334155',
-    flex: 1,
-    lineHeight: 15,
-  },
-  comparisonCard: {
-    padding: 16,
-    borderRadius: 20,
-    backgroundColor: '#FFFFFF',
-    borderWidth: 1,
-    borderColor: '#E2E8F0',
-    gap: 12,
-    marginBottom: 14,
-  },
-  comparisonHeader: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 8,
-  },
-  comparisonTitle: {
-    fontSize: 13,
-    fontWeight: '800',
-    color: '#0F172A',
-  },
-  comparisonTable: {
-    borderTopWidth: 1,
-    borderTopColor: '#F1F5F9',
-  },
-  tableHeaderRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    paddingVertical: 7,
-    borderBottomWidth: 1,
-    borderBottomColor: '#F1F5F9',
-  },
-  tableColHeader: {
-    fontSize: 9.5,
-    fontWeight: '800',
-    color: '#94A3B8',
-    textTransform: 'uppercase',
-  },
-  tableRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    paddingVertical: 6.5,
-    borderBottomWidth: 1,
-    borderBottomColor: '#F8FAFC',
-  },
-  tableFeatureName: {
-    flex: 2.2,
-    fontSize: 10.5,
-    color: '#475569',
-  },
-  tableIconCell: {
-    flex: 1,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  tableValueText: {
-    fontSize: 9,
-    fontWeight: '700',
-    color: '#64748B',
-  },
-  tableMinusText: {
-    fontSize: 12,
-    color: '#CBD5E1',
-    fontWeight: '700',
-  },
-  trustBanner: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'center',
-    gap: 6,
-    paddingVertical: 8,
-    paddingHorizontal: 12,
-    backgroundColor: 'rgba(239, 246, 255, 0.7)',
-    borderRadius: 12,
-    borderWidth: 1,
-    borderColor: 'rgba(219, 234, 254, 0.8)',
-    marginBottom: 14,
-  },
-  trustText: {
-    fontSize: 11,
-    fontWeight: '700',
-    color: '#1E40AF',
-  },
-  ctaButton: {
-    height: 52,
-    borderRadius: 26,
-    overflow: 'hidden',
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'center',
-    gap: 8,
-    shadowColor: '#2563EB',
-    shadowOffset: { width: 0, height: 6 },
-    shadowOpacity: 0.25,
-    shadowRadius: 12,
-    elevation: 4,
-  },
-  ctaButtonText: {
-    fontSize: 14,
-    fontWeight: '800',
-    color: '#FFFFFF',
-  },
-  successBanner: {
-    height: 52,
-    borderRadius: 26,
-    backgroundColor: '#16A34A',
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'center',
-    gap: 8,
-  },
-  successText: {
-    fontSize: 14,
-    fontWeight: '800',
-    color: '#FFFFFF',
-  },
-  termsDisclaimer: {
-    fontSize: 10,
-    color: '#94A3B8',
-    textAlign: 'center',
-    marginTop: 10,
-    fontWeight: '500',
-    lineHeight: 14,
-  },
-  pendingAccountPill: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    gap: 8,
-    backgroundColor: '#EFF6FF',
-    borderWidth: 1,
-    borderColor: '#BAE6FD',
-    borderRadius: 14,
-    paddingHorizontal: 12,
     paddingVertical: 10,
-    marginBottom: 14,
   },
-  pendingAccountLeft: {
+  pillBadge: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 8,
-    flex: 1,
+    gap: 5,
+    paddingHorizontal: 12,
+    paddingVertical: 6,
+    borderRadius: 999,
+    backgroundColor: '#EBF4FE',
+    borderWidth: 1,
+    borderColor: '#CFE4FC',
   },
-  pendingAccountLabel: {
+  pillBadgeText: {
+    fontFamily: skyFonts.bold,
+    fontSize: 11,
+    color: skyColors.primaryBlue,
+    letterSpacing: 0.4,
+  },
+  closeBtn: {
+    width: 38,
+    height: 38,
+    borderRadius: 19,
+    backgroundColor: '#FFFFFF',
+    borderWidth: 1,
+    borderColor: '#E2EEFC',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  scrollContent: { gap: 16, paddingTop: 6 },
+  accountBanner: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 10,
+    backgroundColor: '#FFFFFF',
+    borderRadius: 16,
+    padding: 12,
+    borderWidth: 1,
+    borderColor: '#E2EEFC',
+  },
+  accountLabel: {
+    fontFamily: skyFonts.bold,
     fontSize: 9.5,
-    fontWeight: '800',
-    color: '#0284C7',
+    color: skyColors.textTertiary,
     letterSpacing: 0.5,
   },
-  pendingAccountEmail: {
-    fontSize: 12,
-    color: '#0F172A',
-    fontWeight: '700',
-    marginTop: 1,
+  accountEmail: {
+    fontFamily: skyFonts.semiBold,
+    fontSize: 13,
+    color: skyColors.textNavy,
   },
-  editCredentialsButton: {
-    paddingHorizontal: 10,
-    paddingVertical: 5,
-    borderRadius: 8,
-    backgroundColor: 'rgba(255, 255, 255, 0.9)',
-    borderWidth: 1,
-    borderColor: '#BAE6FD',
+  editLink: {
+    fontFamily: skyFonts.bold,
+    fontSize: 13,
+    color: skyColors.primaryBlue,
   },
-  editCredentialsText: {
-    fontSize: 11,
-    fontWeight: '800',
-    color: '#0284C7',
-  },
-  paymentErrorBanner: {
-    backgroundColor: '#FEF2F2',
-    borderWidth: 1,
-    borderColor: '#FECACA',
+  errorBanner: {
+    backgroundColor: '#FFE4E9',
     borderRadius: 14,
-    padding: 10,
-    marginBottom: 14,
+    padding: 12,
+    borderWidth: 1,
+    borderColor: '#FDA4AF',
   },
-  paymentErrorText: {
-    fontSize: 11,
-    color: '#DC2626',
-    fontWeight: '700',
+  errorText: { fontFamily: skyFonts.medium, fontSize: 12.5, color: '#BE123C' },
+  successBanner: {
+    backgroundColor: '#D1FAE5',
+    borderRadius: 14,
+    padding: 12,
+    borderWidth: 1,
+    borderColor: '#6EE7B7',
+  },
+  successText: { fontFamily: skyFonts.bold, fontSize: 13, color: '#047857', textAlign: 'center' },
+  hero: { alignItems: 'center', gap: 6, marginVertical: 4 },
+  heroTitle: {
+    fontFamily: skyFonts.extraBold,
+    fontSize: 26,
+    color: skyColors.textNavy,
     textAlign: 'center',
+    letterSpacing: -0.5,
   },
-  restoreRow: {
-    flexDirection: 'row',
+  heroSub: {
+    fontFamily: skyFonts.regular,
+    fontSize: 13,
+    color: skyColors.textSecondary,
+    textAlign: 'center',
+    lineHeight: 19,
+    maxWidth: 320,
+  },
+  ctaWrap: { borderRadius: 999, overflow: 'hidden', marginTop: 6 },
+  ctaPill: {
+    height: 54,
+    borderRadius: 999,
     alignItems: 'center',
     justifyContent: 'center',
-    gap: 8,
-    marginTop: 12,
+    paddingHorizontal: 18,
   },
-  restoreLinkText: {
-    fontSize: 12,
-    fontWeight: '700',
-    color: '#0284C7',
+  ctaText: { fontFamily: skyFonts.bold, fontSize: 15, color: '#FFFFFF' },
+  restoreBtn: { alignItems: 'center', paddingVertical: 6 },
+  restoreText: {
+    fontFamily: skyFonts.semiBold,
+    fontSize: 13.5,
+    color: skyColors.primaryBlue,
   },
-  restoreDivider: {
-    fontSize: 12,
-    color: '#94A3B8',
+  legalText: {
+    fontFamily: skyFonts.regular,
+    fontSize: 11,
+    color: skyColors.textTertiary,
+    textAlign: 'center',
+    lineHeight: 16,
   },
 });

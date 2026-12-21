@@ -91,21 +91,21 @@ export default function SleepClockDial({
       <View style={styles.dialWrapper}>
         <Svg width={DIAL_SIZE} height={DIAL_SIZE}>
           <Defs>
-            {/* Violet/Lavender Sleep Arc Gradient matching brand */}
+            {/* Sky-Blue Sleep Arc Gradient matching Tallgrame theme */}
             <LinearGradient id="sleepArcGrad" x1="0" y1="0" x2="1" y2="1">
-              <Stop offset="0%" stopColor="#C084FC" />
-              <Stop offset="60%" stopColor="#8B5CF6" />
-              <Stop offset="100%" stopColor="#6D28D9" />
+              <Stop offset="0%" stopColor="#3AA4FA" />
+              <Stop offset="60%" stopColor="#158DF2" />
+              <Stop offset="100%" stopColor="#0E7AE0" />
             </LinearGradient>
 
             <LinearGradient id="dialBgGrad" x1="0" y1="0" x2="0" y2="1">
               <Stop offset="0%" stopColor="#FFFFFF" />
-              <Stop offset="100%" stopColor="#F8FAFC" />
+              <Stop offset="100%" stopColor="#F3F8FF" />
             </LinearGradient>
 
             <LinearGradient id="trackGrad" x1="0" y1="0" x2="1" y2="1">
-              <Stop offset="0%" stopColor="#F3E8FF" />
-              <Stop offset="100%" stopColor="#EDE9FE" />
+              <Stop offset="0%" stopColor="#EBF4FE" />
+              <Stop offset="100%" stopColor="#E2EEFC" />
             </LinearGradient>
           </Defs>
 
@@ -364,7 +364,7 @@ const styles = StyleSheet.create({
   },
   tileCardActive: {
     borderColor: '#C084FC',
-    backgroundColor: '#FAF5FF',
+    backgroundColor: '#F3F8FF',
     shadowColor: '#8B5CF6',
     shadowOffset: { width: 0, height: 4 },
     shadowOpacity: 0.12,
@@ -375,7 +375,7 @@ const styles = StyleSheet.create({
     width: 32,
     height: 32,
     borderRadius: 16,
-    backgroundColor: '#F3E8FF',
+    backgroundColor: '#EBF4FE',
     alignItems: 'center',
     justifyContent: 'center',
     marginBottom: 2,

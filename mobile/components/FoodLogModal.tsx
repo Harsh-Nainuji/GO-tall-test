@@ -1,26 +1,22 @@
-// ✓ Modal rules applied — GlassCard, ScrollView, 85% maxHeight, SlideInDown
-import React, { useState, useEffect, useRef, useMemo } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
-  View,
-  Text,
-  TouchableOpacity,
-  TextInput,
-  ScrollView,
-  StyleSheet,
   ActivityIndicator,
+  StyleSheet,
+  Text,
+  TextInput,
+  TouchableOpacity,
+  View,
 } from 'react-native';
-import { Search, Plus, Check, X, Sparkles, AlertCircle, Globe, ShieldCheck } from 'lucide-react-native';
+import { Check, Globe, Plus, Search, ShieldCheck, Sparkles } from 'lucide-react-native';
 import * as Haptics from 'expo-haptics';
 import BottomSheet from './ui/BottomSheet';
-import SkeletonShimmer from './ui/SkeletonShimmer';
 import { useAppStore, LoggedMeal } from '../lib/store';
-import { formatMacro } from '../lib/growth-calc';
 import { estimateMealMacros } from '../lib/gemini';
 import { supabase, isSupabaseConfigured } from '../lib/supabase';
-import { colors } from '../lib/theme';
 import { getLocalTodayDateStr } from '../lib/dates';
+import { skyColors, skyFonts } from '../lib/theme';
 
-interface FoodLogModalProps {
+export interface FoodLogModalProps {
   visible: boolean;
   onClose: () => void;
   initialFood?: FoodItem | null;
@@ -68,17 +64,14 @@ export function parseServingBasis(
 }
 
 export const DEFAULT_PRESETS: FoodItem[] = [
-  { id: 'p1', name: 'Greek Yogurt 0%', serving_size: '200g', category: 'High Protein', calories: 120, protein: 22, carbs: 8, fat: 0, calcium: 250, clinicalRationale: 'Casein & whey protein matrix for sustained skeletal repair' },
-  { id: 'p2', name: 'Boiled Eggs (2)', serving_size: '2 large eggs', category: 'High Protein', calories: 156, protein: 13, carbs: 1, fat: 11, calcium: 50, clinicalRationale: 'Complete amino acid profile rich in leucine and choline' },
-  { id: 'p3', name: 'Whole Milk', serving_size: '250ml', category: 'Bone Mineralization', calories: 152, protein: 8, carbs: 12, fat: 8, calcium: 300, clinicalRationale: 'High bioavailability calcium with vitamin D cofactor' },
-  { id: 'p4', name: 'Paneer / Cottage Cheese', serving_size: '150g', category: 'Bedtime Anabolic', calories: 260, protein: 20, carbs: 4, fat: 18, calcium: 400, clinicalRationale: 'Slow-digesting micellar casein protects nocturnal growth pulse' },
-  { id: 'p5', name: 'Chicken Breast', serving_size: '150g', category: 'High Protein', calories: 247, protein: 46, carbs: 0, fat: 5, calcium: 20, clinicalRationale: 'Lean structural protein essential for collagen type II synthesis' },
-  { id: 'p6', name: 'Atlantic Salmon Fillet', serving_size: '150g', category: 'Bone Mineralization', calories: 280, protein: 34, carbs: 0, fat: 15, calcium: 15, vitaminD3: 600, clinicalRationale: 'High natural Vitamin D3 and Omega-3 for osteoblast activation' },
-  { id: 'p7', name: 'Pumpkin Seeds (Pepitas)', serving_size: '30g', category: 'Growth Micronutrients', calories: 160, protein: 9, carbs: 4, fat: 13, zinc: 2.2, clinicalRationale: 'Dense zinc source supporting pediatric pituitary somatotropin' },
+  { id: 'p1', name: 'Boiled Eggs', serving_size: '2 large', baseQuantity: 2, unitLabel: 'piece', category: 'High Protein', calories: 140, protein: 12, carbs: 1, fat: 10, source: 'admin', isVerified: true },
+  { id: 'p2', name: 'Paneer Tikka', serving_size: '150g', baseQuantity: 150, unitLabel: 'g', category: 'High Protein', calories: 320, protein: 22, carbs: 6, fat: 24, source: 'admin', isVerified: true },
+  { id: 'p3', name: 'Greek Yogurt', serving_size: '200g', baseQuantity: 200, unitLabel: 'g', category: 'High Protein', calories: 130, protein: 20, carbs: 8, fat: 0, source: 'admin', isVerified: true },
+  { id: 'p4', name: 'Dal Tadka & Rice', serving_size: '1 bowl', baseQuantity: 1, unitLabel: 'bowl', category: 'Growth Micronutrients', calories: 380, protein: 14, carbs: 62, fat: 8, source: 'admin', isVerified: true },
+  { id: 'p5', name: 'Whole Milk', serving_size: '250ml', baseQuantity: 250, unitLabel: 'ml', category: 'Bone Mineralization', calories: 152, protein: 8, carbs: 12, fat: 8, source: 'admin', isVerified: true },
+  { id: 'p6', name: 'Chicken Breast', serving_size: '150g', baseQuantity: 150, unitLabel: 'g', category: 'High Protein', calories: 247, protein: 46, carbs: 0, fat: 5, source: 'admin', isVerified: true },
+  { id: 'p7', name: 'Atlantic Salmon Fillet', serving_size: '150g', baseQuantity: 150, unitLabel: 'g', category: 'Bone Mineralization', calories: 280, protein: 34, carbs: 0, fat: 15, source: 'admin', isVerified: true },
 ];
-
-const MEAL_CATEGORIES: LoggedMeal['category'][] = ['Breakfast', 'Lunch', 'Dinner', 'Snack'];
-const FOOD_CATEGORY_FILTERS = ['All', 'High Protein', 'Bone Mineralization', 'Bedtime Anabolic', 'Growth Micronutrients'];
 
 export default function FoodLogModal({
   visible,
@@ -87,20 +80,24 @@ export default function FoodLogModal({
   editingMeal,
   targetDate,
 }: FoodLogModalProps) {
-  const addMeal = useAppStore((state) => state.addMeal);
-  const updateMeal = useAppStore((state) => state.updateMeal);
-  const addSharedFood = useAppStore((state) => state.addSharedFood);
-  const liveStoreMeals = useAppStore((state) => state.livePresetMeals);
-  const fetchLiveContent = useAppStore((state) => state.fetchLiveContent);
-  const user = useAppStore((state) => state.user);
+  const addMeal = useAppStore((s) => s.addMeal);
+  const updateMeal = useAppStore((s) => s.updateMeal);
+  const addSharedFood = useAppStore((s) => s.addSharedFood);
+  const liveStoreMeals = useAppStore((s) => s.livePresetMeals);
+  const fetchLiveContent = useAppStore((s) => s.fetchLiveContent);
+  const user = useAppStore((s) => s.user);
 
   const [searchQuery, setSearchQuery] = useState('');
-  const [selectedCategoryFilter, setSelectedCategoryFilter] = useState('All');
-  const [isLoading, setIsLoading] = useState(false);
+  const [remoteResults, setRemoteResults] = useState<FoodItem[]>([]);
+  const [isSearching, setIsSearching] = useState(false);
   const [quickAddedId, setQuickAddedId] = useState<string | null>(null);
 
-  // Form values
+  // Quick Entry Form State (top — matches reference screenshot)
   const [mealName, setMealName] = useState('');
+  const [protein, setProtein] = useState('');
+  const [carbs, setCarbs] = useState('');
+  const [fat, setFat] = useState('');
+  const [calories, setCalories] = useState('');
   const [quantityInput, setQuantityInput] = useState('1');
   const [unitLabel, setUnitLabel] = useState('serving');
   const [baseNutrition, setBaseNutrition] = useState<{
@@ -110,46 +107,40 @@ export default function FoodLogModal({
     carbs: number;
     fat: number;
   } | null>(null);
-  const [calories, setCalories] = useState('');
-  const [protein, setProtein] = useState('');
-  const [carbs, setCarbs] = useState('');
-  const [fat, setFat] = useState('');
-  const [category, setCategory] = useState<LoggedMeal['category']>('Breakfast');
-  const [foodCategory, setFoodCategory] = useState('High Protein');
-
-  // Missing-food / shared catalog & AI estimate state
   const [saveToSharedCatalog, setSaveToSharedCatalog] = useState(false);
   const [isAiEstimate, setIsAiEstimate] = useState(false);
   const [isEstimatingAi, setIsEstimatingAi] = useState(false);
   const [isSaving, setIsSaving] = useState(false);
   const [formError, setFormError] = useState<string | null>(null);
 
-  // Race-condition guard for async network requests
   const activeQueryId = useRef(0);
   const debounceTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   const resetForm = () => {
     setMealName('');
-    setQuantityInput('1');
-    setUnitLabel('serving');
-    setBaseNutrition(null);
-    setCalories('');
     setProtein('');
     setCarbs('');
     setFat('');
+    setCalories('');
+    setQuantityInput('1');
+    setUnitLabel('serving');
+    setBaseNutrition(null);
     setSaveToSharedCatalog(false);
     setIsAiEstimate(false);
     setFormError(null);
   };
 
-  // 1. Silent sync / prefill on modal open
   useEffect(() => {
     if (visible) {
       fetchLiveContent().catch(() => {});
       setFormError(null);
       if (editingMeal) {
-        setMealName(editingMeal.name);
         const qty = editingMeal.quantity || 1;
+        setMealName(editingMeal.name);
+        setProtein(String(editingMeal.protein));
+        setCarbs(String(editingMeal.carbs));
+        setFat(String(editingMeal.fat));
+        setCalories(String(editingMeal.calories));
         setQuantityInput(String(qty));
         setUnitLabel(editingMeal.unitLabel || 'serving');
         setBaseNutrition({
@@ -159,215 +150,113 @@ export default function FoodLogModal({
           carbs: Number(editingMeal.carbs) || 0,
           fat: Number(editingMeal.fat) || 0,
         });
-        setCalories(String(editingMeal.calories));
-        setProtein(String(editingMeal.protein));
-        setCarbs(String(editingMeal.carbs));
-        setFat(String(editingMeal.fat));
-        setCategory(editingMeal.category || 'Lunch');
-        setSaveToSharedCatalog(false);
-        setIsAiEstimate(false);
       } else if (initialFood) {
         handleSelectFood(initialFood);
       }
     } else {
       setSearchQuery('');
-      setSelectedCategoryFilter('All');
+      setRemoteResults([]);
       setQuickAddedId(null);
       resetForm();
     }
   }, [visible, initialFood, editingMeal]);
 
-  // 2. Build unified in-memory candidate catalog (deduplicated)
   const masterCatalog: FoodItem[] = useMemo(() => {
     const list: FoodItem[] = [];
-    const seenNames = new Set<string>();
-
-    // Priority 1: live preset meals from Supabase/admin
-    if (Array.isArray(liveStoreMeals)) {
-      liveStoreMeals.forEach((m: any) => {
-        const normName = String(m.name || '').trim().toLowerCase();
-        if (normName && !seenNames.has(normName)) {
-          seenNames.add(normName);
-          list.push({
-            id: String(m.id),
-            name: String(m.name).trim(),
-            serving_size: m.serving_size || m.servingSize || '100g',
-            baseQuantity: Number(m.baseQuantity ?? m.base_quantity) || undefined,
-            unitLabel: m.unitLabel || m.unit_label || undefined,
-            category: m.category || 'High Protein',
-            calories: Number(m.calories) || 0,
-            protein: Number(m.protein) || 0,
-            carbs: Number(m.carbs) || 0,
-            fat: Number(m.fat) || 0,
-            calcium: Number(m.calcium ?? 0),
-            zinc: Number(m.zinc ?? 0),
-            vitaminD3: Number(m.vitaminD3 ?? m.vitamin_d3 ?? 0),
-            clinicalRationale: m.clinicalRationale || m.clinical_rationale || '',
-            source: m.source || 'admin',
-            isVerified: m.isVerified !== false && m.is_verified !== false,
-          });
-        }
+    const seen = new Set<string>();
+    const pushItem = (m: any) => {
+      const norm = String(m?.name || '').trim().toLowerCase();
+      if (!norm || seen.has(norm)) return;
+      seen.add(norm);
+      list.push({
+        id: String(m.id),
+        name: String(m.name).trim(),
+        serving_size: m.serving_size || m.servingSize || '1 serving',
+        baseQuantity: Number(m.baseQuantity ?? m.base_quantity) || undefined,
+        unitLabel: m.unitLabel || m.unit_label || undefined,
+        category: m.category || 'High Protein',
+        calories: Number(m.calories) || 0,
+        protein: Number(m.protein) || 0,
+        carbs: Number(m.carbs) || 0,
+        fat: Number(m.fat) || 0,
+        source: m.source || 'admin',
+        isVerified: m.isVerified !== false && m.is_verified !== false,
       });
-    }
-
-    // Priority 2: default clinical presets for guaranteed fallback
-    DEFAULT_PRESETS.forEach((p) => {
-      const normName = p.name.trim().toLowerCase();
-      if (!seenNames.has(normName)) {
-        seenNames.add(normName);
-        list.push(p);
-      }
-    });
-
+    };
+    if (Array.isArray(liveStoreMeals)) liveStoreMeals.forEach(pushItem);
+    DEFAULT_PRESETS.forEach(pushItem);
     return list;
   }, [liveStoreMeals]);
 
-  // 3. Smart weighted tokenized search + category filtering
-  const [searchResults, setSearchResults] = useState<FoodItem[]>(masterCatalog);
-
   useEffect(() => {
-    const queryTrimmed = searchQuery.trim().toLowerCase();
-    const queryTokens = queryTrimmed.split(/\s+/).filter(Boolean);
-
-    // Filter master catalog by active category first
-    let pool = masterCatalog;
-    if (selectedCategoryFilter !== 'All') {
-      pool = pool.filter(
-        (f) => (f.category || '').toLowerCase() === selectedCategoryFilter.toLowerCase()
-      );
-    }
-
-    if (queryTokens.length === 0) {
-      setSearchResults(pool);
-      setIsLoading(false);
+    if (debounceTimer.current) clearTimeout(debounceTimer.current);
+    const q = searchQuery.trim();
+    if (!q) {
+      setRemoteResults([]);
+      setIsSearching(false);
       return;
     }
 
-    // Rank each food item with relevance score
-    const scored: Array<{ item: FoodItem; score: number }> = [];
-
-    pool.forEach((item) => {
-      const nameLower = item.name.toLowerCase();
-      const catLower = (item.category || '').toLowerCase();
-      const ratLower = (item.clinicalRationale || '').toLowerCase();
-
-      let score = 0;
-
-      // Exact match gets highest score
-      if (nameLower === queryTrimmed) {
-        score += 1000;
-      } else if (nameLower.startsWith(queryTrimmed)) {
-        // Starts with prefix
-        score += 500;
-      }
-
-      // Check tokens
-      let allTokensMatch = true;
-      queryTokens.forEach((token) => {
-        if (nameLower.includes(token)) {
-          score += 150;
-          if (nameLower.startsWith(token)) score += 50;
-        } else if (catLower.includes(token)) {
-          score += 80;
-        } else if (ratLower.includes(token)) {
-          score += 40;
-        } else {
-          allTokensMatch = false;
-        }
-      });
-
-      if (allTokensMatch) {
-        score += 200;
-      }
-
-      if (score > 0) {
-        scored.push({ item, score });
-      }
-    });
-
-    // Sort descending by relevance score
-    scored.sort((a, b) => b.score - a.score);
-    const inMemoryMatches = scored.map((s) => s.item);
-
-    setSearchResults(inMemoryMatches);
-
-    // 4. Parallel race-condition safe Supabase query for large server datasets
-    if (debounceTimer.current) clearTimeout(debounceTimer.current);
-
-    if (isSupabaseConfigured() && inMemoryMatches.length < 5) {
-      activeQueryId.current += 1;
-      const myQueryId = activeQueryId.current;
-      setIsLoading(true);
-
-      debounceTimer.current = setTimeout(async () => {
+    const qId = ++activeQueryId.current;
+    setIsSearching(true);
+    debounceTimer.current = setTimeout(async () => {
+      if (isSupabaseConfigured()) {
         try {
-          const { data, error } = await supabase
+          const { data } = await supabase
             .from('meals')
             .select('*')
             .is('user_id', null)
             .eq('active', true)
-            .ilike('name', `%${queryTrimmed}%`)
+            .ilike('name', `%${q}%`)
             .limit(20);
-
-          // Discard if user continued typing (new query dispatched)
-          if (myQueryId !== activeQueryId.current) return;
-
-          if (!error && data && data.length > 0) {
-            const mappedDb = data.map((m: any) => ({
-              id: String(m.id),
-              name: String(m.name).trim(),
-              serving_size: m.serving_size || '100g',
-              baseQuantity: Number(m.base_quantity) || undefined,
-              unitLabel: m.unit_label || undefined,
-              category: m.category || 'High Protein',
-              calories: Number(m.calories) || 0,
-              protein: Number(m.protein) || 0,
-              carbs: Number(m.carbs) || 0,
-              fat: Number(m.fat) || 0,
-              calcium: Number(m.calcium ?? 0),
-              zinc: Number(m.zinc ?? 0),
-              vitaminD3: Number(m.vitamin_d3 ?? 0),
-              clinicalRationale: m.clinical_rationale || '',
-              source: m.source || 'admin',
-              isVerified: m.is_verified !== false,
-            }));
-
-            // Merge unique matches with in-memory matches
-            const combinedMap = new Map<string, FoodItem>();
-            inMemoryMatches.forEach((f) => combinedMap.set(f.name.toLowerCase(), f));
-            mappedDb.forEach((f: FoodItem) => {
-              if (!combinedMap.has(f.name.toLowerCase())) {
-                combinedMap.set(f.name.toLowerCase(), f);
-              }
-            });
-
-            setSearchResults(Array.from(combinedMap.values()));
+          if (qId === activeQueryId.current && Array.isArray(data)) {
+            setRemoteResults(
+              data.map((m: any) => ({
+                id: String(m.id),
+                name: String(m.name),
+                serving_size: m.serving_size || '1 serving',
+                baseQuantity: Number(m.base_quantity) || undefined,
+                unitLabel: m.unit_label || undefined,
+                category: m.category || 'High Protein',
+                calories: Number(m.calories) || 0,
+                protein: Number(m.protein) || 0,
+                carbs: Number(m.carbs) || 0,
+                fat: Number(m.fat) || 0,
+                source: m.source || 'admin',
+                isVerified: m.is_verified !== false,
+              }))
+            );
           }
-        } catch {
-          // Graceful fallback to in-memory matches
-        } finally {
-          if (myQueryId === activeQueryId.current) {
-            setIsLoading(false);
-          }
-        }
-      }, 150);
-    } else {
-      setIsLoading(false);
-    }
+        } catch {}
+      }
+      if (qId === activeQueryId.current) setIsSearching(false);
+    }, 180);
 
     return () => {
       if (debounceTimer.current) clearTimeout(debounceTimer.current);
     };
-  }, [searchQuery, selectedCategoryFilter, masterCatalog]);
+  }, [searchQuery]);
 
-  // Autofill form when an item is tapped for quantity & unit customization
+  const displayedPresets = useMemo(() => {
+    const q = searchQuery.trim().toLowerCase();
+    if (!q) return masterCatalog.slice(0, 12);
+    const seen = new Set<string>();
+    const merged: FoodItem[] = [];
+    for (const item of [...remoteResults, ...masterCatalog]) {
+      const norm = item.name.trim().toLowerCase();
+      if (!norm.includes(q) || seen.has(norm)) continue;
+      seen.add(norm);
+      merged.push(item);
+    }
+    return merged;
+  }, [searchQuery, masterCatalog, remoteResults]);
+
   const handleSelectFood = (item: FoodItem) => {
     Haptics.selectionAsync().catch(() => {});
     const basis = parseServingBasis(item.serving_size, item.baseQuantity, item.unitLabel);
     setMealName(item.name);
     setQuantityInput(String(basis.baseQty));
     setUnitLabel(basis.unitLabel);
-    setFoodCategory(item.category || 'High Protein');
     setBaseNutrition({
       baseQty: basis.baseQty,
       calories: Number(item.calories) || 0,
@@ -384,7 +273,6 @@ export default function FoodLogModal({
     setFormError(null);
   };
 
-  // Scale macros proportionally when user edits quantity
   const handleQuantityChange = (text: string) => {
     setQuantityInput(text);
     const parsedQty = parseFloat(text);
@@ -396,7 +284,6 @@ export default function FoodLogModal({
     setFat(String(Math.round(baseNutrition.fat * ratio * 10) / 10));
   };
 
-  // 1-Tap Quick Add: logs immediately with food's default serving
   const handleQuickAdd = (item: FoodItem) => {
     Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success).catch(() => {});
     setQuickAddedId(item.id);
@@ -408,7 +295,7 @@ export default function FoodLogModal({
       protein: Math.round((Number(item.protein) || 0) * 10) / 10,
       carbs: Math.round((Number(item.carbs) || 0) * 10) / 10,
       fat: Math.round((Number(item.fat) || 0) * 10) / 10,
-      category,
+      category: 'Snack',
       quantity: basis.baseQty,
       unitLabel: basis.unitLabel,
       servingSize: item.serving_size || `${basis.baseQty} ${basis.unitLabel}`,
@@ -420,20 +307,19 @@ export default function FoodLogModal({
     setTimeout(() => {
       setQuickAddedId(null);
       onClose();
-    }, 450);
+    }, 350);
   };
 
   const handleEstimateWithAi = async () => {
-    const queryName = mealName.trim();
+    const queryName = mealName.trim() || searchQuery.trim();
     if (!queryName || isEstimatingAi) return;
-    Haptics.selectionAsync().catch(() => {});
+    setMealName(queryName);
     setFormError(null);
     setIsEstimatingAi(true);
     try {
       const est = await estimateMealMacros(queryName);
       setQuantityInput(String(est.baseQuantity));
       setUnitLabel(est.unitLabel);
-      setFoodCategory(est.category);
       setBaseNutrition({
         baseQty: est.baseQuantity,
         calories: est.calories,
@@ -455,7 +341,10 @@ export default function FoodLogModal({
 
   const handleSaveMeal = async () => {
     const cleanName = mealName.trim();
-    if (!cleanName || isSaving) return;
+    if (!cleanName || isSaving) {
+      if (!cleanName) setFormError('Please enter a meal name.');
+      return;
+    }
 
     const qty = Math.max(0.01, parseFloat(quantityInput) || 1);
     const calNum = Math.round(Number(calories) || 0);
@@ -464,7 +353,7 @@ export default function FoodLogModal({
     const fatNum = Math.round((Number(fat) || 0) * 10) / 10;
 
     if (calNum < 0 || protNum < 0 || carbNum < 0 || fatNum < 0) {
-      setFormError('Nutritional values cannot be negative.');
+      setFormError('Values cannot be negative.');
       return;
     }
 
@@ -472,7 +361,6 @@ export default function FoodLogModal({
     setFormError(null);
 
     try {
-      // Edit existing personal food log entry (without duplicating)
       if (editingMeal) {
         const res = await updateMeal(editingMeal.id, {
           name: cleanName,
@@ -480,14 +368,12 @@ export default function FoodLogModal({
           protein: protNum,
           carbs: carbNum,
           fat: fatNum,
-          category,
           quantity: qty,
           unitLabel,
           servingSize: `${qty} ${unitLabel}`,
         });
         if (!res.synced && res.error) {
           setFormError(res.error);
-          setIsSaving(false);
           return;
         }
         Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success).catch(() => {});
@@ -496,12 +382,10 @@ export default function FoodLogModal({
         return;
       }
 
-      // Optionally save new missing food to shared catalog first
       let sharedFoodId: string | undefined;
       if (saveToSharedCatalog) {
         if (!user?.id) {
-          setFormError('Sign in to contribute foods to the shared database, or uncheck Shared Catalog.');
-          setIsSaving(false);
+          setFormError('Sign in to save foods to the shared catalog.');
           return;
         }
         const sharedRes = await addSharedFood({
@@ -509,7 +393,7 @@ export default function FoodLogModal({
           servingSize: `${qty} ${unitLabel}`,
           baseQuantity: qty,
           unitLabel,
-          category: foodCategory,
+          category: 'High Protein',
           calories: calNum,
           protein: protNum,
           carbs: carbNum,
@@ -518,21 +402,19 @@ export default function FoodLogModal({
         });
         if (sharedRes.error) {
           setFormError(sharedRes.error);
-          setIsSaving(false);
           return;
         }
         sharedFoodId = sharedRes.food?.id;
       }
 
       Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success).catch(() => {});
-
       addMeal({
         name: cleanName,
         calories: calNum,
         protein: protNum,
         carbs: carbNum,
         fat: fatNum,
-        category,
+        category: 'Lunch',
         quantity: qty,
         unitLabel,
         servingSize: `${qty} ${unitLabel}`,
@@ -549,906 +431,452 @@ export default function FoodLogModal({
     }
   };
 
-  const handleCreateCustomFromQuery = () => {
-    const clean = searchQuery.trim();
-    if (!clean) return;
-    Haptics.selectionAsync().catch(() => {});
-    setMealName(clean);
-    setQuantityInput('1');
-    setUnitLabel('serving');
-    setBaseNutrition(null);
-    setCalories('');
-    setProtein('');
-    setCarbs('');
-    setFat('');
-    setSaveToSharedCatalog(true);
-    setIsAiEstimate(false);
-    setSearchQuery('');
-  };
-
   return (
     <BottomSheet
       visible={visible}
-      variant="sky"
       onClose={onClose}
-      title={editingMeal ? 'Edit Logged Meal' : 'Add Meal'}
+      title={editingMeal ? 'Edit Meal' : 'Add Meal'}
       scrollable={true}
+      variant="sky"
     >
-      <View style={styles.scrollContent}>
-          {!editingMeal && (
-          <>
-          {/* Synchronized Live Search Bar */}
-          <View style={styles.searchBox}>
-            <Search size={16} color={colors.blue600} />
-            <TextInput
-              value={searchQuery}
-              onChangeText={setSearchQuery}
-              placeholder="Search foods (e.g. spring rolls, milk, rice)..."
-              placeholderTextColor={colors.slate400}
-              style={styles.searchInput}
-              autoCapitalize="none"
-              autoCorrect={false}
-            />
-            {searchQuery.length > 0 && (
-              <TouchableOpacity
-                onPress={() => setSearchQuery('')}
-                hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}
-              >
-                <X size={16} color={colors.slate400} />
-              </TouchableOpacity>
-            )}
-            {isLoading && <ActivityIndicator size="small" color={colors.blue600} />}
+      <View style={styles.container}>
+        {formError ? (
+          <View style={styles.errorBanner}>
+            <Text style={styles.errorText}>{formError}</Text>
           </View>
+        ) : null}
 
-          {/* Category Filter Chips */}
-          <ScrollView
-            horizontal
-            showsHorizontalScrollIndicator={false}
-            contentContainerStyle={styles.filterChipRow}
-          >
-            {FOOD_CATEGORY_FILTERS.map((cat) => {
-              const isActive = selectedCategoryFilter === cat;
-              return (
-                <TouchableOpacity
-                  key={cat}
-                  onPress={() => {
-                    Haptics.selectionAsync().catch(() => {});
-                    setSelectedCategoryFilter(cat);
-                  }}
-                  style={[
-                    styles.filterChip,
-                    isActive && styles.filterChipActive,
-                  ]}
-                  activeOpacity={0.7}
-                >
-                  <Text
-                    style={[
-                      styles.filterChipText,
-                      isActive && styles.filterChipTextActive,
-                    ]}
-                  >
-                    {cat}
-                  </Text>
-                </TouchableOpacity>
-              );
-            })}
-          </ScrollView>
+        {/* 1. Meal Name Input (Top — exact reference screenshot) */}
+        <TextInput
+          value={mealName}
+          onChangeText={(t) => {
+            setMealName(t);
+            setFormError(null);
+          }}
+          placeholder="Meal name (e.g., Paneer Bhurji)"
+          placeholderTextColor={skyColors.textTertiary}
+          style={styles.nameInput}
+        />
 
-          {/* Suggested / Search Results Header */}
-          <View style={styles.resultsHeaderRow}>
-            <Text style={styles.sectionLabel}>
-              {searchQuery.trim()
-                ? `Results for "${searchQuery}" (${searchResults.length})`
-                : selectedCategoryFilter !== 'All'
-                ? `${selectedCategoryFilter} Foods (${searchResults.length})`
-                : `Shared Food Catalog (${searchResults.length})`}
-            </Text>
-            <Text style={styles.resultsHeaderHint}>Tap to set qty • Tap + to quick log</Text>
-          </View>
-
-          {/* Results List */}
-          {isLoading && searchResults.length === 0 ? (
-            <View style={styles.skeletonList}>
-              <SkeletonShimmer height={58} borderRadius={16} />
-              <SkeletonShimmer height={58} borderRadius={16} />
-              <SkeletonShimmer height={58} borderRadius={16} />
-            </View>
-          ) : searchResults.length > 0 ? (
-            <View style={styles.resultsList}>
-              {searchResults.slice(0, 15).map((item) => {
-                const isQuickAdded = quickAddedId === item.id;
-                return (
-                  <TouchableOpacity
-                    key={item.id}
-                    onPress={() => handleSelectFood(item)}
-                    style={[
-                      styles.foodRow,
-                      mealName === item.name && styles.foodRowSelected,
-                    ]}
-                    activeOpacity={0.7}
-                  >
-                    <View style={styles.foodInfo}>
-                      <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
-                        <Text style={styles.foodName} numberOfLines={1}>
-                          {item.name}
-                        </Text>
-                        {item.isVerified === false && (
-                          <View style={styles.communityTag}>
-                            <Text style={styles.communityTagText}>
-                              {item.source === 'ai_estimate' ? 'AI Est.' : 'Community'}
-                            </Text>
-                          </View>
-                        )}
-                      </View>
-                      <View style={styles.foodSubtitleRow}>
-                        {item.category && (
-                          <View style={styles.catBadgePill}>
-                            <Text style={styles.catBadgeText}>{item.category}</Text>
-                          </View>
-                        )}
-                        <Text style={styles.foodServing} numberOfLines={1}>
-                          {item.serving_size || '100g'}
-                          {item.calcium ? ` • ${item.calcium}mg Ca` : ''}
-                          {item.zinc ? ` • ${item.zinc}mg Zn` : ''}
-                        </Text>
-                      </View>
-                      {item.clinicalRationale ? (
-                        <Text style={styles.rationaleSnippet} numberOfLines={1}>
-                          ✨ {item.clinicalRationale}
-                        </Text>
-                      ) : null}
-                    </View>
-
-                    <View style={styles.foodRightCol}>
-                      <View style={styles.foodMacros}>
-                        <Text style={styles.foodCalories}>{formatMacro(item.calories, 0)} kcal</Text>
-                        <Text style={styles.foodProtein}>{formatMacro(item.protein)}g P</Text>
-                      </View>
-
-                      <TouchableOpacity
-                        onPress={(e) => {
-                          e.stopPropagation();
-                          handleQuickAdd(item);
-                        }}
-                        style={[
-                          styles.plusIconWrap,
-                          isQuickAdded && styles.plusIconWrapSuccess,
-                        ]}
-                        activeOpacity={0.8}
-                        accessibilityLabel={`Quick add ${item.name}`}
-                      >
-                        {isQuickAdded ? (
-                          <Check size={14} color="#FFFFFF" strokeWidth={3} />
-                        ) : (
-                          <Plus size={14} color={colors.blue600} strokeWidth={2.5} />
-                        )}
-                      </TouchableOpacity>
-                    </View>
-                  </TouchableOpacity>
-                );
-              })}
-
-              {searchQuery.trim().length >= 2 && (
-                <TouchableOpacity
-                  onPress={handleCreateCustomFromQuery}
-                  style={styles.inlineMissingBtn}
-                  activeOpacity={0.75}
-                >
-                  <Plus size={13} color="#2563EB" />
-                  <Text style={styles.inlineMissingBtnText}>
-                    Food not listed? Add &ldquo;{searchQuery.trim()}&rdquo; as a new food
-                  </Text>
-                </TouchableOpacity>
-              )}
-            </View>
-          ) : (
-            <View style={styles.emptyContainer}>
-              <AlertCircle size={22} color={colors.slate400} />
-              <Text style={styles.emptyText}>
-                Food not found matching &ldquo;{searchQuery}&rdquo;.
-              </Text>
-              <TouchableOpacity
-                onPress={handleCreateCustomFromQuery}
-                style={styles.customAddBtn}
-                activeOpacity={0.7}
-              >
-                <Plus size={14} color="#2563EB" />
-                <Text style={styles.customAddBtnText}>
-                  Food not found? Add &ldquo;{searchQuery}&rdquo;
-                </Text>
-              </TouchableOpacity>
-            </View>
-          )}
-          </>
-          )}
-
-          {/* Custom / Quantity Edit / Log Section */}
-          <View style={styles.formCard}>
-            <View style={styles.formHeaderRow}>
-              <Text style={styles.formTitle}>
-                {editingMeal ? 'Update Food Entry' : mealName ? 'Quantity & Nutrition Details' : 'Add or Log Food'}
-              </Text>
-              {mealName.trim().length >= 2 && !editingMeal && (
-                <TouchableOpacity
-                  onPress={handleEstimateWithAi}
-                  disabled={isEstimatingAi}
-                  style={styles.aiEstimateBtn}
-                  activeOpacity={0.75}
-                >
-                  {isEstimatingAi ? (
-                    <ActivityIndicator size="small" color="#7C3AED" />
-                  ) : (
-                    <Sparkles size={13} color="#7C3AED" />
-                  )}
-                  <Text style={styles.aiEstimateBtnText}>
-                    {isEstimatingAi ? 'Estimating...' : 'Estimate with AI'}
-                  </Text>
-                </TouchableOpacity>
-              )}
-            </View>
-
-            {isAiEstimate && (
-              <View style={styles.aiEstimateNotice}>
-                <Sparkles size={13} color="#B45309" />
-                <Text style={styles.aiEstimateNoticeText}>
-                  AI Estimate — Please review and edit values before saving.
-                </Text>
-              </View>
-            )}
-
-            {formError && (
-              <View style={styles.formErrorBox}>
-                <AlertCircle size={14} color="#DC2626" />
-                <Text style={styles.formErrorText}>{formError}</Text>
-              </View>
-            )}
-
-            {/* Food Name */}
-            <View style={styles.fieldGroup}>
-              <Text style={styles.fieldLabel}>FOOD NAME</Text>
+        {/* 2. 2x2 Macro Inputs Grid */}
+        <View style={styles.macroGrid}>
+          <View style={styles.macroRow}>
+            <View style={styles.macroField}>
+              <Text style={styles.fieldLabel}>Protein (g)</Text>
               <TextInput
-                value={mealName}
-                onChangeText={setMealName}
-                placeholder="e.g. Spring Rolls, Boiled Eggs, Whole Milk"
-                placeholderTextColor={colors.slate400}
-                style={styles.input}
+                value={protein}
+                onChangeText={setProtein}
+                placeholder="0"
+                placeholderTextColor={skyColors.textTertiary}
+                keyboardType="decimal-pad"
+                style={styles.fieldInput}
               />
             </View>
-
-            {/* Quantity & Serving Unit Row */}
-            <View style={styles.qtyUnitRow}>
-              <View style={{ flex: 1, gap: 4 }}>
-                <Text style={styles.fieldLabel}>QUANTITY</Text>
-                <TextInput
-                  value={quantityInput}
-                  onChangeText={handleQuantityChange}
-                  keyboardType="decimal-pad"
-                  placeholder="1"
-                  placeholderTextColor={colors.slate400}
-                  style={styles.input}
-                />
-              </View>
-              <View style={{ flex: 1.3, gap: 4 }}>
-                <Text style={styles.fieldLabel}>SERVING UNIT</Text>
-                <TextInput
-                  value={unitLabel}
-                  onChangeText={setUnitLabel}
-                  placeholder="roll, g, ml, bowl"
-                  placeholderTextColor={colors.slate400}
-                  style={styles.input}
-                />
-              </View>
+            <View style={styles.macroField}>
+              <Text style={styles.fieldLabel}>Carbs (g)</Text>
+              <TextInput
+                value={carbs}
+                onChangeText={setCarbs}
+                placeholder="0"
+                placeholderTextColor={skyColors.textTertiary}
+                keyboardType="decimal-pad"
+                style={styles.fieldInput}
+              />
             </View>
+          </View>
 
-            <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: 6 }}>
-              {COMMON_UNITS.map((u) => (
+          <View style={styles.macroRow}>
+            <View style={styles.macroField}>
+              <Text style={styles.fieldLabel}>Fats (g)</Text>
+              <TextInput
+                value={fat}
+                onChangeText={setFat}
+                placeholder="0"
+                placeholderTextColor={skyColors.textTertiary}
+                keyboardType="decimal-pad"
+                style={styles.fieldInput}
+              />
+            </View>
+            <View style={styles.macroField}>
+              <Text style={styles.fieldLabel}>Calories (kcal)</Text>
+              <TextInput
+                value={calories}
+                onChangeText={setCalories}
+                placeholder="0"
+                placeholderTextColor={skyColors.textTertiary}
+                keyboardType="number-pad"
+                style={styles.fieldInput}
+              />
+            </View>
+          </View>
+        </View>
+
+        {/* Quantity/unit scaler shows cleanly once a food is selected or edited */}
+        {(baseNutrition || saveToSharedCatalog) && (
+          <View style={styles.scaleRow}>
+            <Text style={styles.scaleLabel}>Qty</Text>
+            <TextInput
+              value={quantityInput}
+              onChangeText={handleQuantityChange}
+              keyboardType="decimal-pad"
+              style={styles.scaleInput}
+            />
+            <View style={styles.unitChipsWrap}>
+              {COMMON_UNITS.slice(0, 5).map((u) => (
                 <TouchableOpacity
                   key={u}
-                  onPress={() => {
-                    Haptics.selectionAsync().catch(() => {});
-                    setUnitLabel(u);
-                  }}
+                  onPress={() => setUnitLabel(u)}
                   style={[styles.unitChip, unitLabel === u && styles.unitChipActive]}
                 >
-                  <Text style={[styles.unitChipText, unitLabel === u && styles.unitChipTextActive]}>{u}</Text>
+                  <Text style={[styles.unitChipText, unitLabel === u && styles.unitChipTextActive]}>
+                    {u}
+                  </Text>
                 </TouchableOpacity>
               ))}
-            </ScrollView>
-
-            {/* Meal Time Selector */}
-            <View style={styles.fieldGroup}>
-              <Text style={styles.fieldLabel}>MEAL SLOT</Text>
-              <View style={styles.categoryRow}>
-                {MEAL_CATEGORIES.map((cat) => (
-                  <TouchableOpacity
-                    key={cat}
-                    onPress={() => {
-                      Haptics.selectionAsync().catch(() => {});
-                      setCategory(cat);
-                    }}
-                    style={[
-                      styles.categoryPill,
-                      category === cat && styles.categoryPillActive,
-                    ]}
-                  >
-                    <Text
-                      style={[
-                        styles.categoryPillText,
-                        category === cat && styles.categoryPillTextActive,
-                      ]}
-                    >
-                      {cat}
-                    </Text>
-                  </TouchableOpacity>
-                ))}
-              </View>
             </View>
+          </View>
+        )}
 
-            {/* Nutrients Grid */}
-            <View style={styles.nutrientsGrid}>
-              <View style={styles.nutrientField}>
-                <Text style={styles.fieldLabel}>CALORIES</Text>
-                <TextInput
-                  value={calories}
-                  onChangeText={setCalories}
-                  keyboardType="numeric"
-                  placeholder="0"
-                  placeholderTextColor={colors.slate400}
-                  style={styles.nutrientInput}
-                />
-              </View>
+        {/* Optional AI estimate notice & shared-catalog toggle */}
+        {isAiEstimate ? (
+          <View style={styles.estimateBadge}>
+            <Sparkles size={12} color={skyColors.primaryBlue} />
+            <Text style={styles.estimateText}>AI Estimate — review or edit values before saving</Text>
+          </View>
+        ) : null}
 
-              <View style={styles.nutrientField}>
-                <Text style={styles.fieldLabel}>PROTEIN (G)</Text>
-                <TextInput
-                  value={protein}
-                  onChangeText={setProtein}
-                  keyboardType="numeric"
-                  placeholder="0"
-                  placeholderTextColor={colors.slate400}
-                  style={styles.nutrientInput}
-                />
-              </View>
-
-              <View style={styles.nutrientField}>
-                <Text style={styles.fieldLabel}>CARBS (G)</Text>
-                <TextInput
-                  value={carbs}
-                  onChangeText={setCarbs}
-                  keyboardType="numeric"
-                  placeholder="0"
-                  placeholderTextColor={colors.slate400}
-                  style={styles.nutrientInput}
-                />
-              </View>
-
-              <View style={styles.nutrientField}>
-                <Text style={styles.fieldLabel}>FAT (G)</Text>
-                <TextInput
-                  value={fat}
-                  onChangeText={setFat}
-                  keyboardType="numeric"
-                  placeholder="0"
-                  placeholderTextColor={colors.slate400}
-                  style={styles.nutrientInput}
-                />
-              </View>
-            </View>
-
-            {/* Shared Catalog Opt-In (when adding new/custom food) */}
-            {!editingMeal && (
-              <TouchableOpacity
-                onPress={() => {
-                  Haptics.selectionAsync().catch(() => {});
-                  setSaveToSharedCatalog(!saveToSharedCatalog);
-                }}
-                style={[styles.sharedToggleRow, saveToSharedCatalog && styles.sharedToggleRowActive]}
-                activeOpacity={0.8}
-              >
-                <Globe size={15} color={saveToSharedCatalog ? '#0284C7' : '#64748B'} />
-                <View style={{ flex: 1 }}>
-                  <Text style={styles.sharedToggleTitle}>
-                    Save to Shared Food Database
-                  </Text>
-                  <Text style={styles.sharedToggleSub}>
-                    Makes this food searchable for all Tallgrame users
-                  </Text>
-                </View>
-                <View style={[styles.sharedCheck, saveToSharedCatalog && styles.sharedCheckActive]}>
-                  {saveToSharedCatalog && <Check size={12} color="#FFFFFF" strokeWidth={3} />}
-                </View>
-              </TouchableOpacity>
-            )}
-
-            {/* Save Button */}
+        {!editingMeal && mealName.trim().length >= 2 && (
+          <View style={styles.utilityRow}>
             <TouchableOpacity
-              onPress={handleSaveMeal}
-              disabled={!mealName.trim() || isSaving}
-              style={[
-                styles.saveButton,
-                (!mealName.trim() || isSaving) && styles.saveButtonDisabled,
-              ]}
+              onPress={handleEstimateWithAi}
+              disabled={isEstimatingAi}
+              style={styles.utilityPill}
               activeOpacity={0.8}
             >
-              {isSaving ? (
-                <ActivityIndicator size="small" color="#FFFFFF" />
+              {isEstimatingAi ? (
+                <ActivityIndicator size="small" color={skyColors.primaryBlue} />
               ) : (
-                <Check size={16} color="#FFFFFF" strokeWidth={2.5} />
+                <>
+                  <Sparkles size={13} color={skyColors.primaryBlue} />
+                  <Text style={styles.utilityText}>Estimate macros</Text>
+                </>
               )}
-              <Text style={styles.saveButtonText}>
-                {editingMeal
-                  ? `Update "${mealName}"`
-                  : mealName
-                  ? `Log ${quantityInput || '1'} ${unitLabel} "${mealName}"`
-                  : 'Save Food Entry'}
+            </TouchableOpacity>
+
+            <TouchableOpacity
+              onPress={() => setSaveToSharedCatalog((v) => !v)}
+              style={[styles.utilityPill, saveToSharedCatalog && styles.utilityPillActive]}
+              activeOpacity={0.8}
+            >
+              <Globe size={13} color={saveToSharedCatalog ? '#FFFFFF' : skyColors.primaryBlue} />
+              <Text style={[styles.utilityText, saveToSharedCatalog && { color: '#FFFFFF' }]}>
+                Share to catalog
               </Text>
             </TouchableOpacity>
           </View>
+        )}
+
+        {/* 3. Full-Width Bright Blue Pill CTA */}
+        <TouchableOpacity
+          onPress={handleSaveMeal}
+          disabled={isSaving}
+          activeOpacity={0.86}
+          style={styles.addBtn}
+        >
+          {isSaving ? (
+            <ActivityIndicator size="small" color="#FFFFFF" />
+          ) : (
+            <Text style={styles.addBtnText}>{editingMeal ? 'Save Changes' : 'Add Meal'}</Text>
+          )}
+        </TouchableOpacity>
+
+        {/* 4. Search Preset Foods (Bottom — exact reference screenshot) */}
+        {!editingMeal && (
+          <>
+            <View style={styles.searchWrap}>
+              <Search size={17} color={skyColors.textTertiary} />
+              <TextInput
+                value={searchQuery}
+                onChangeText={setSearchQuery}
+                placeholder="Search preset foods..."
+                placeholderTextColor={skyColors.textTertiary}
+                style={styles.searchInput}
+              />
+              {isSearching ? <ActivityIndicator size="small" color={skyColors.primaryBlue} /> : null}
+            </View>
+
+            <Text style={styles.presetHeading}>Predefined foods</Text>
+
+            {displayedPresets.length === 0 ? (
+              <View style={styles.notFoundCard}>
+                <Text style={styles.notFoundTitle}>No matching food found</Text>
+                <Text style={styles.notFoundSub}>
+                  Fill the form above and tap &ldquo;Share to catalog&rdquo; to add &ldquo;{searchQuery.trim()}&rdquo; for everyone.
+                </Text>
+                <TouchableOpacity
+                  onPress={() => {
+                    setMealName(searchQuery.trim());
+                    setSaveToSharedCatalog(true);
+                  }}
+                  style={styles.notFoundBtn}
+                >
+                  <Text style={styles.notFoundBtnText}>Use &ldquo;{searchQuery.trim()}&rdquo; above</Text>
+                </TouchableOpacity>
+              </View>
+            ) : (
+              <View style={styles.presetList}>
+                {displayedPresets.map((item) => {
+                  const isAdded = quickAddedId === item.id;
+                  return (
+                    <TouchableOpacity
+                      key={item.id}
+                      onPress={() => handleSelectFood(item)}
+                      activeOpacity={0.82}
+                      style={styles.presetCard}
+                    >
+                      <View style={{ flex: 1, gap: 2 }}>
+                        <View style={styles.presetNameRow}>
+                          <Text style={styles.presetName} numberOfLines={1}>
+                            {item.name} ({item.serving_size || `${item.baseQuantity || 1} ${item.unitLabel || 'serving'}`})
+                          </Text>
+                          {item.isVerified === false ? (
+                            <Text style={styles.communityTag}>Community</Text>
+                          ) : (
+                            <ShieldCheck size={12} color={skyColors.primaryBlue} />
+                          )}
+                        </View>
+                        <Text style={styles.presetMeta}>
+                          {Math.round(item.calories)} kcal · {item.protein}g P · {item.carbs}g C · {item.fat}g F
+                        </Text>
+                      </View>
+
+                      <TouchableOpacity
+                        onPress={() => handleQuickAdd(item)}
+                        style={[styles.presetPlusBtn, isAdded && { backgroundColor: '#10B981' }]}
+                        accessibilityRole="button"
+                        accessibilityLabel={`Quick add ${item.name}`}
+                      >
+                        {isAdded ? (
+                          <Check size={16} color="#FFFFFF" strokeWidth={2.6} />
+                        ) : (
+                          <Plus size={18} color={skyColors.primaryBlue} strokeWidth={2.4} />
+                        )}
+                      </TouchableOpacity>
+                    </TouchableOpacity>
+                  );
+                })}
+              </View>
+            )}
+          </>
+        )}
       </View>
     </BottomSheet>
   );
 }
 
 const styles = StyleSheet.create({
-  keyboardContainer: {
-    minHeight: 480,
+  container: { gap: 12, paddingBottom: 20 },
+  errorBanner: {
+    backgroundColor: '#FFE4E9',
+    borderRadius: 12,
+    padding: 10,
+    borderWidth: 1,
+    borderColor: '#FDA4AF',
   },
-  scrollContent: {
-    paddingHorizontal: 16,
-    paddingBottom: 28,
-    gap: 10,
+  errorText: { fontFamily: skyFonts.medium, fontSize: 12.5, color: '#BE123C' },
+  nameInput: {
+    height: 48,
+    borderRadius: 14,
+    backgroundColor: '#F3F8FF',
+    borderWidth: 1,
+    borderColor: '#E2EEFC',
+    paddingHorizontal: 14,
+    fontFamily: skyFonts.regular,
+    fontSize: 14.5,
+    color: skyColors.textNavy,
   },
-  searchBox: {
+  macroGrid: { gap: 10 },
+  macroRow: { flexDirection: 'row', gap: 10 },
+  macroField: {
+    flex: 1,
+    backgroundColor: '#F3F8FF',
+    borderRadius: 14,
+    borderWidth: 1,
+    borderColor: '#E2EEFC',
+    paddingHorizontal: 14,
+    paddingVertical: 10,
+  },
+  fieldLabel: {
+    fontFamily: skyFonts.medium,
+    fontSize: 11.5,
+    color: skyColors.textSecondary,
+    marginBottom: 2,
+  },
+  fieldInput: {
+    fontFamily: skyFonts.bold,
+    fontSize: 15,
+    color: skyColors.textNavy,
+    padding: 0,
+  },
+  scaleRow: { flexDirection: 'row', alignItems: 'center', gap: 8, flexWrap: 'wrap' },
+  scaleLabel: { fontFamily: skyFonts.semiBold, fontSize: 12, color: skyColors.textSecondary },
+  scaleInput: {
+    width: 60,
+    height: 34,
+    borderRadius: 10,
+    backgroundColor: '#F3F8FF',
+    borderWidth: 1,
+    borderColor: '#DCE7F5',
+    textAlign: 'center',
+    fontFamily: skyFonts.bold,
+    fontSize: 13,
+    color: skyColors.textNavy,
+  },
+  unitChipsWrap: { flexDirection: 'row', gap: 6, flexWrap: 'wrap', flex: 1 },
+  unitChip: {
+    paddingHorizontal: 10,
+    paddingVertical: 6,
+    borderRadius: 999,
+    backgroundColor: '#F3F8FF',
+    borderWidth: 1,
+    borderColor: '#E2EEFC',
+  },
+  unitChipActive: { backgroundColor: skyColors.primaryBlue, borderColor: skyColors.primaryBlue },
+  unitChipText: { fontFamily: skyFonts.medium, fontSize: 11.5, color: skyColors.textSecondary },
+  unitChipTextActive: { color: '#FFFFFF' },
+  estimateBadge: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    backgroundColor: '#EBF4FE',
+    paddingHorizontal: 12,
+    paddingVertical: 7,
+    borderRadius: 10,
+  },
+  estimateText: { fontFamily: skyFonts.medium, fontSize: 11.5, color: skyColors.primaryBlue },
+  utilityRow: { flexDirection: 'row', gap: 8 },
+  utilityPill: {
+    flex: 1,
+    height: 36,
+    borderRadius: 999,
+    backgroundColor: '#EBF4FE',
+    borderWidth: 1,
+    borderColor: '#CFE4FC',
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 6,
+  },
+  utilityPillActive: {
+    backgroundColor: skyColors.primaryBlue,
+    borderColor: skyColors.primaryBlue,
+  },
+  utilityText: { fontFamily: skyFonts.semiBold, fontSize: 12, color: skyColors.primaryBlue },
+  addBtn: {
+    height: 50,
+    borderRadius: 999,
+    backgroundColor: skyColors.primaryBlue,
+    alignItems: 'center',
+    justifyContent: 'center',
+    marginTop: 2,
+    shadowColor: skyColors.primaryBlue,
+    shadowOffset: { width: 0, height: 6 },
+    shadowOpacity: 0.24,
+    shadowRadius: 12,
+    elevation: 4,
+  },
+  addBtnText: { fontFamily: skyFonts.bold, fontSize: 15.5, color: '#FFFFFF' },
+  searchWrap: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: 10,
-    backgroundColor: '#FFFFFF',
-    borderWidth: 1.5,
-    borderColor: '#E2E8F0',
-    borderRadius: 16,
+    height: 44,
+    borderRadius: 999,
+    backgroundColor: '#F3F8FF',
+    borderWidth: 1,
+    borderColor: '#E2EEFC',
     paddingHorizontal: 14,
-    paddingVertical: 10,
-    shadowColor: '#2563EB',
-    shadowOffset: { width: 0, height: 2 },
-    shadowOpacity: 0.06,
-    shadowRadius: 6,
-    elevation: 2,
+    marginTop: 6,
   },
   searchInput: {
     flex: 1,
+    fontFamily: skyFonts.regular,
     fontSize: 14,
-    color: colors.slate900,
-    fontWeight: '500',
+    color: skyColors.textNavy,
     padding: 0,
   },
-  filterChipRow: {
-    flexDirection: 'row',
-    gap: 8,
-    paddingVertical: 2,
-  },
-  filterChip: {
-    paddingHorizontal: 12,
-    paddingVertical: 6,
-    borderRadius: 12,
-    backgroundColor: '#F1F5F9',
-    borderWidth: 1,
-    borderColor: '#E2E8F0',
-  },
-  filterChipActive: {
-    backgroundColor: '#EFF6FF',
-    borderColor: '#93C5FD',
-  },
-  filterChipText: {
-    fontSize: 11,
-    fontWeight: '700',
-    color: '#64748B',
-  },
-  filterChipTextActive: {
-    color: '#2563EB',
-  },
-  resultsHeaderRow: {
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    alignItems: 'baseline',
-    marginTop: 4,
-  },
-  sectionLabel: {
-    fontSize: 11,
-    fontWeight: '800',
-    color: colors.slate600,
-    textTransform: 'uppercase',
-    letterSpacing: 0.5,
-  },
-  resultsHeaderHint: {
-    fontSize: 10,
-    color: '#94A3B8',
-    fontWeight: '500',
-  },
-  skeletonList: {
-    gap: 10,
-  },
-  resultsList: {
-    gap: 10,
-  },
-  foodRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    backgroundColor: '#FFFFFF',
-    borderWidth: 1,
-    borderColor: '#E2E8F0',
-    borderRadius: 18,
-    paddingHorizontal: 16,
-    paddingVertical: 14,
-    shadowColor: '#0F172A',
-    shadowOffset: { width: 0, height: 2 },
-    shadowOpacity: 0.05,
-    shadowRadius: 6,
-    elevation: 2,
-  },
-  foodRowSelected: {
-    borderColor: '#2563EB',
-    backgroundColor: '#F0F9FF',
-  },
-  foodInfo: {
-    flex: 1,
-    gap: 4,
-  },
-  foodName: {
-    fontSize: 15.5,
-    fontWeight: '700',
-    color: '#0F172A',
-    letterSpacing: -0.2,
-  },
-  foodSubtitleRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 8,
-    flexWrap: 'nowrap',
-    marginTop: 2,
-  },
-  catBadgePill: {
-    backgroundColor: '#EFF6FF',
-    paddingHorizontal: 7,
-    paddingVertical: 2,
-    borderRadius: 8,
-    borderWidth: 0.5,
-    borderColor: '#BFDBFE',
-  },
-  catBadgeText: {
-    fontSize: 10,
-    fontWeight: '700',
-    color: '#2563EB',
-  },
-  foodServing: {
-    fontSize: 12,
-    color: '#64748B',
-    fontWeight: '600',
-    flexShrink: 1,
-  },
-  rationaleSnippet: {
-    fontSize: 11,
-    color: '#0284C7',
-    fontWeight: '600',
-    marginTop: 3,
-  },
-  foodRightCol: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 12,
-    marginLeft: 12,
-  },
-  foodMacros: {
-    alignItems: 'flex-end',
-    minWidth: 56,
-  },
-  foodCalories: {
-    fontSize: 14,
-    fontWeight: '800',
-    color: '#0F172A',
-  },
-  foodProtein: {
-    fontSize: 12,
-    fontWeight: '700',
-    color: '#2563EB',
-    marginTop: 2,
-  },
-  plusIconWrap: {
-    width: 38,
-    height: 38,
-    borderRadius: 19,
-    backgroundColor: '#EFF6FF',
-    borderWidth: 1,
-    borderColor: '#BFDBFE',
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  plusIconWrapSuccess: {
-    backgroundColor: '#10B981',
-    borderColor: '#059669',
-  },
-  emptyContainer: {
-    alignItems: 'center',
-    paddingVertical: 18,
-    gap: 8,
-    backgroundColor: '#FFFFFF',
-    borderRadius: 16,
-    borderWidth: 1,
-    borderColor: '#E2E8F0',
-  },
-  emptyText: {
+  presetHeading: {
+    fontFamily: skyFonts.semiBold,
     fontSize: 13,
-    color: colors.slate600,
-    textAlign: 'center',
+    color: skyColors.textSecondary,
+    marginTop: 2,
   },
-  customAddBtn: {
+  presetList: { gap: 9 },
+  presetCard: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 6,
-    backgroundColor: '#EFF6FF',
-    paddingHorizontal: 14,
-    paddingVertical: 8,
-    borderRadius: 12,
-    borderWidth: 1,
-    borderColor: '#BFDBFE',
-  },
-  customAddBtnText: {
-    fontSize: 12,
-    fontWeight: '700',
-    color: '#2563EB',
-  },
-  formCard: {
-    backgroundColor: 'rgba(255, 255, 255, 0.95)',
-    borderWidth: 1,
-    borderColor: '#CBD5E1',
-    borderRadius: 20,
-    padding: 16,
-    gap: 12,
-    marginTop: 8,
-    shadowColor: '#0F172A',
-    shadowOffset: { width: 0, height: 2 },
-    shadowOpacity: 0.05,
-    shadowRadius: 6,
-    elevation: 2,
-  },
-  formHeaderRow: {
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    alignItems: 'baseline',
-  },
-  formTitle: {
-    fontSize: 14,
-    fontWeight: '800',
-    color: colors.slate900,
-  },
-  formSubtitle: {
-    fontSize: 11,
-    color: '#64748B',
-    fontWeight: '500',
-  },
-  fieldGroup: {
-    gap: 4,
-  },
-  fieldLabel: {
-    fontSize: 10,
-    fontWeight: '800',
-    color: colors.slate600,
-    letterSpacing: 0.5,
-  },
-  input: {
-    backgroundColor: '#FFFFFF',
-    borderWidth: 1,
-    borderColor: '#CBD5E1',
-    borderRadius: 12,
-    paddingHorizontal: 12,
-    paddingVertical: 8,
-    fontSize: 14,
-    color: colors.slate900,
-    fontWeight: '500',
-  },
-  categoryRow: {
-    flexDirection: 'row',
-    gap: 6,
-  },
-  categoryPill: {
-    flex: 1,
-    paddingVertical: 8,
-    borderRadius: 12,
-    backgroundColor: '#F1F5F9',
-    alignItems: 'center',
-    borderWidth: 1,
-    borderColor: '#E2E8F0',
-  },
-  categoryPillActive: {
-    backgroundColor: colors.blue600,
-    borderColor: colors.blue600,
-  },
-  categoryPillText: {
-    fontSize: 11,
-    fontWeight: '700',
-    color: colors.slate600,
-  },
-  categoryPillTextActive: {
-    color: '#FFFFFF',
-  },
-  nutrientsGrid: {
-    flexDirection: 'row',
-    gap: 8,
-  },
-  nutrientField: {
-    flex: 1,
-    gap: 4,
-  },
-  nutrientInput: {
-    backgroundColor: '#FFFFFF',
-    borderWidth: 1,
-    borderColor: '#CBD5E1',
-    borderRadius: 12,
-    paddingHorizontal: 8,
-    paddingVertical: 8,
-    fontSize: 14,
-    fontWeight: '700',
-    color: colors.slate900,
-    textAlign: 'center',
-  },
-  saveButton: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'center',
-    gap: 8,
-    backgroundColor: colors.blue600,
+    gap: 10,
+    backgroundColor: '#F6FAFF',
     borderRadius: 16,
     paddingVertical: 12,
-    marginTop: 4,
+    paddingHorizontal: 14,
+    borderWidth: 1,
+    borderColor: '#E6EFFA',
   },
-  saveButtonDisabled: {
-    backgroundColor: colors.slate400,
-  },
-  saveButtonText: {
+  presetNameRow: { flexDirection: 'row', alignItems: 'center', gap: 6 },
+  presetName: {
+    fontFamily: skyFonts.bold,
     fontSize: 14,
-    fontWeight: '800',
-    color: '#FFFFFF',
+    color: skyColors.textNavy,
+    flexShrink: 1,
   },
   communityTag: {
-    paddingHorizontal: 6,
-    paddingVertical: 1,
-    borderRadius: 6,
+    fontFamily: skyFonts.semiBold,
+    fontSize: 9.5,
+    color: '#B45309',
     backgroundColor: '#FEF3C7',
+    paddingHorizontal: 6,
+    paddingVertical: 2,
+    borderRadius: 999,
+  },
+  presetMeta: {
+    fontFamily: skyFonts.regular,
+    fontSize: 12,
+    color: skyColors.textSecondary,
+  },
+  presetPlusBtn: {
+    width: 34,
+    height: 34,
+    borderRadius: 17,
+    backgroundColor: '#EBF4FE',
     borderWidth: 1,
-    borderColor: '#FDE68A',
-  },
-  communityTagText: {
-    fontSize: 9,
-    fontWeight: '700',
-    color: '#B45309',
-  },
-  inlineMissingBtn: {
-    flexDirection: 'row',
+    borderColor: '#D4E8FD',
     alignItems: 'center',
     justifyContent: 'center',
-    gap: 6,
-    paddingVertical: 10,
-    borderRadius: 12,
+  },
+  notFoundCard: {
+    backgroundColor: '#F6FAFF',
+    borderRadius: 16,
+    padding: 16,
     borderWidth: 1,
-    borderStyle: 'dashed',
-    borderColor: '#93C5FD',
-    backgroundColor: '#EFF6FF',
-    marginTop: 4,
-  },
-  inlineMissingBtnText: {
-    fontSize: 12,
-    fontWeight: '700',
-    color: '#2563EB',
-  },
-  aiEstimateBtn: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 5,
-    paddingHorizontal: 10,
-    paddingVertical: 5,
-    borderRadius: 10,
-    backgroundColor: '#F5F3FF',
-    borderWidth: 1,
-    borderColor: '#DDD6FE',
-  },
-  aiEstimateBtnText: {
-    fontSize: 11,
-    fontWeight: '700',
-    color: '#7C3AED',
-  },
-  aiEstimateNotice: {
-    flexDirection: 'row',
+    borderColor: '#E2EEFC',
     alignItems: 'center',
     gap: 6,
-    backgroundColor: '#FFFBEB',
-    borderWidth: 1,
-    borderColor: '#FDE68A',
-    borderRadius: 10,
-    paddingHorizontal: 10,
-    paddingVertical: 7,
   },
-  aiEstimateNoticeText: {
-    flex: 1,
-    fontSize: 11,
-    fontWeight: '600',
-    color: '#B45309',
+  notFoundTitle: { fontFamily: skyFonts.bold, fontSize: 14, color: skyColors.textNavy },
+  notFoundSub: {
+    fontFamily: skyFonts.regular,
+    fontSize: 12.5,
+    color: skyColors.textSecondary,
+    textAlign: 'center',
+    lineHeight: 18,
   },
-  formErrorBox: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 6,
-    backgroundColor: '#FEF2F2',
-    borderWidth: 1,
-    borderColor: '#FECACA',
-    borderRadius: 10,
-    paddingHorizontal: 10,
-    paddingVertical: 7,
+  notFoundBtn: {
+    marginTop: 6,
+    paddingHorizontal: 16,
+    paddingVertical: 8,
+    borderRadius: 999,
+    backgroundColor: '#EBF4FE',
   },
-  formErrorText: {
-    flex: 1,
-    fontSize: 11,
-    fontWeight: '600',
-    color: '#DC2626',
-  },
-  qtyUnitRow: {
-    flexDirection: 'row',
-    gap: 8,
-  },
-  unitChip: {
-    paddingHorizontal: 10,
-    paddingVertical: 5,
-    borderRadius: 10,
-    backgroundColor: '#F1F5F9',
-    borderWidth: 1,
-    borderColor: '#E2E8F0',
-  },
-  unitChipActive: {
-    backgroundColor: '#EFF6FF',
-    borderColor: '#2563EB',
-  },
-  unitChipText: {
-    fontSize: 11,
-    fontWeight: '600',
-    color: '#475569',
-  },
-  unitChipTextActive: {
-    color: '#2563EB',
-    fontWeight: '700',
-  },
-  sharedToggleRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 10,
-    padding: 10,
-    borderRadius: 12,
-    backgroundColor: '#F8FAFC',
-    borderWidth: 1,
-    borderColor: '#E2E8F0',
-  },
-  sharedToggleRowActive: {
-    backgroundColor: '#F0F9FF',
-    borderColor: '#7DD3FC',
-  },
-  sharedToggleTitle: {
-    fontSize: 12,
-    fontWeight: '700',
-    color: '#0F172A',
-  },
-  sharedToggleSub: {
-    fontSize: 10.5,
-    color: '#64748B',
-  },
-  sharedCheck: {
-    width: 20,
-    height: 20,
-    borderRadius: 6,
-    borderWidth: 1.5,
-    borderColor: '#CBD5E1',
-    alignItems: 'center',
-    justifyContent: 'center',
-    backgroundColor: '#FFFFFF',
-  },
-  sharedCheckActive: {
-    backgroundColor: '#0284C7',
-    borderColor: '#0284C7',
-  },
+  notFoundBtnText: { fontFamily: skyFonts.semiBold, fontSize: 12.5, color: skyColors.primaryBlue },
 });

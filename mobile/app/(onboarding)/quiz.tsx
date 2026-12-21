@@ -201,7 +201,7 @@ export default function QuizScreen() {
             <View
               style={[
                 styles.progressBarFill,
-                gender === 'female' ? { backgroundColor: '#B28EF0' } : { backgroundColor: '#1D4ED8' },
+                { backgroundColor: '#158DF2' },
                 { width: `${progressPercent}%` },
               ]}
             />
@@ -497,7 +497,7 @@ export default function QuizScreen() {
                 <VerticalBiometricRuler
                   initialValue={currentHeight}
                   onValueChange={(val) => setCurrentHeight(val)}
-                  accentColor={gender === 'female' ? '#B28EF0' : '#22C55E'}
+                  accentColor="#158DF2"
                   sublabel="current standing stature"
                 />
               </GlassCard>
@@ -719,7 +719,7 @@ export default function QuizScreen() {
                       <VerticalBiometricRuler
                         initialValue={motherHeight}
                         onValueChange={(val) => setMotherHeight(val)}
-                        accentColor="#B28EF0"
+                        accentColor="#158DF2"
                         sublabel="Biological Mother Stature"
                       />
                     </GlassCard>
@@ -792,7 +792,7 @@ export default function QuizScreen() {
                 <VerticalBiometricRuler
                   initialValue={dreamHeight}
                   onValueChange={(val) => setDreamHeight(val)}
-                  accentColor={gender === 'female' ? '#B28EF0' : '#1D4ED8'}
+                  accentColor="#158DF2"
                   sublabel="dream stature target"
                 />
               </GlassCard>
@@ -1164,7 +1164,7 @@ export default function QuizScreen() {
               style={styles.continueButton}
             >
               <LinearGradient
-                colors={gender === 'female' ? ['#FB7185', '#E11D48'] : ['#0284C7', '#2563EB']}
+                colors={['#2B9BF7', '#158DF2']}
                 start={{ x: 0, y: 0 }}
                 end={{ x: 1, y: 0 }}
                 style={StyleSheet.absoluteFill}
@@ -1383,9 +1383,9 @@ const styles = StyleSheet.create({
     elevation: 4,
   },
   heroGenderCircleFemaleActive: {
-    borderColor: '#B28EF0',
-    backgroundColor: '#FAF5FF',
-    shadowColor: '#B28EF0',
+    borderColor: '#158DF2',
+    backgroundColor: '#EBF4FE',
+    shadowColor: '#158DF2',
     shadowOffset: { width: 0, height: 4 },
     shadowOpacity: 0.35,
     shadowRadius: 10,
@@ -1432,10 +1432,10 @@ const styles = StyleSheet.create({
     elevation: 4,
   },
   optionCardActiveFemale: {
-    borderColor: '#B28EF0',
+    borderColor: '#158DF2',
     backgroundColor: 'rgba(250, 245, 255, 0.92)',
     borderWidth: 2,
-    shadowColor: '#B28EF0',
+    shadowColor: '#158DF2',
     shadowOffset: { width: 0, height: 4 },
     shadowOpacity: 0.25,
     shadowRadius: 12,
@@ -1457,8 +1457,8 @@ const styles = StyleSheet.create({
     borderColor: '#1D4ED8',
   },
   checkCircleActiveFemale: {
-    backgroundColor: '#B28EF0',
-    borderColor: '#B28EF0',
+    backgroundColor: '#158DF2',
+    borderColor: '#158DF2',
   },
   verticalRulerCard: {
     padding: 16,
@@ -1489,8 +1489,8 @@ const styles = StyleSheet.create({
     borderColor: '#1D4ED8',
   },
   parentTabBtnActiveFemale: {
-    backgroundColor: '#FAF5FF',
-    borderColor: '#B28EF0',
+    backgroundColor: '#EBF4FE',
+    borderColor: '#158DF2',
   },
   parentTabText: {
     fontSize: 11,
@@ -1502,9 +1502,9 @@ const styles = StyleSheet.create({
     fontWeight: '800',
   },
   optionCardActivePink: {
-    borderColor: '#F43F5E',
+    borderColor: '#158DF2',
     backgroundColor: 'rgba(255, 241, 242, 0.85)',
-    shadowColor: '#F43F5E',
+    shadowColor: '#158DF2',
     shadowOffset: { width: 0, height: 4 },
     shadowOpacity: 0.18,
     shadowRadius: 10,
@@ -1519,11 +1519,11 @@ const styles = StyleSheet.create({
   karyotypeChipPinkText: {
     fontSize: 10,
     fontWeight: '800',
-    color: '#E11D48',
+    color: '#158DF2',
   },
   checkCircleActivePink: {
-    backgroundColor: '#F43F5E',
-    borderColor: '#F43F5E',
+    backgroundColor: '#158DF2',
+    borderColor: '#158DF2',
   },
   modernBadgeMale: {
     width: 44,
@@ -1586,7 +1586,7 @@ const styles = StyleSheet.create({
   karyotypeChipPurpleText: {
     fontSize: 10,
     fontWeight: '800',
-    color: '#9333EA',
+    color: '#158DF2',
   },
   optionDescription: {
     fontSize: 12,

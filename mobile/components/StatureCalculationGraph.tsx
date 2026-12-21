@@ -229,8 +229,8 @@ export default function StatureCalculationGraph({
   }));
 
   const isFemale = gender === 'female';
-  const primaryStroke = isFemale ? '#E11D48' : '#1D4ED8';
-  const pulseColor = isFemale ? '#F43F5E' : '#2563EB';
+  const primaryStroke = '#158DF2';
+  const pulseColor = '#2B9BF7';
   const charImg = isFemale
     ? require('../assets/female-at-end-of-graph.png')
     : require('../assets/male-at-end-of-graph.png');
