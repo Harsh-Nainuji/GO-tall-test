@@ -128,6 +128,7 @@ export function StretchesCMS({
   // Workout Form State
   const [formTitle, setFormTitle] = useState('')
   const [formCategory, setFormCategory] = useState<string>('Height Growth')
+  const [formTag, setFormTag] = useState<string>('Axial Traction')
   const [formZone, setFormZone] = useState<string>('Lumbar Decompression')
   const [formDuration, setFormDuration] = useState(60)
   const [formIntensity, setFormIntensity] = useState<'Beginner' | 'Intermediate' | 'Advanced'>('Beginner')
@@ -543,6 +544,7 @@ export function StretchesCMS({
     setEditingStretch(null)
     setFormTitle('')
     setFormCategory(categories[0]?.name || 'Height Growth')
+    setFormTag('Axial Traction')
     setFormZone('Lumbar Decompression')
     setFormDuration(60)
     setFormIntensity('Beginner')
@@ -567,6 +569,7 @@ export function StretchesCMS({
     setEditingStretch(stretch)
     setFormTitle(stretch.title)
     setFormCategory(stretch.category || 'Height Growth')
+    setFormTag(stretch.tag || 'Axial Traction')
     setFormZone(stretch.targetZone)
     setFormDuration(stretch.durationSeconds)
     setFormIntensity(stretch.intensity)
@@ -688,6 +691,7 @@ export function StretchesCMS({
               ...s,
               title: formTitle.trim(),
               category: (formCategory || 'Height Growth') as any,
+              tag: formTag.trim() || 'Axial Traction',
               targetZone: finalZone,
               durationSeconds: finalDuration,
               intensity: formIntensity,
@@ -712,6 +716,7 @@ export function StretchesCMS({
         id: `stretch-${maxExistingId + 1}`,
         title: formTitle.trim(),
         category: (formCategory || 'Height Growth') as any,
+        tag: formTag.trim() || 'Axial Traction',
         targetZone: finalZone,
         durationSeconds: finalDuration,
         intensity: formIntensity,
@@ -1767,6 +1772,19 @@ export function StretchesCMS({
                       Add Step
                     </button>
                   </div>
+                </div>
+
+                <div>
+                  <label className="block text-xs font-bold text-slate-700 uppercase tracking-wider mb-1.5">
+                    Movement Tag (Matches Mobile Category Filter)
+                  </label>
+                  <input
+                    type="text"
+                    value={formTag}
+                    onChange={(e) => setFormTag(e.target.value)}
+                    placeholder="e.g. Axial Traction, Spine Extension, Decompression"
+                    className="w-full px-4 py-2.5 bg-slate-50 border border-slate-200 rounded-xl text-xs text-slate-900 focus:outline-none"
+                  />
                 </div>
 
                 <div>

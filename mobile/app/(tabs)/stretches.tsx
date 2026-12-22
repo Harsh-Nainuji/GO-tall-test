@@ -73,6 +73,8 @@ export default function StretchesScreen() {
   const setActivePlanDay = useAppStore((s) => s.setActivePlanDay);
   const selectedViewingWeek = useAppStore((s) => s.selectedViewingWeek) || 1;
   const setSelectedViewingWeek = useAppStore((s) => s.setSelectedViewingWeek);
+  const currentProgramWeek = useAppStore((s) => s.currentProgramWeek) || 1;
+  const advanceToNextWeek = useAppStore((s) => s.advanceToNextWeek);
   const totalProgramWeeks = useAppStore((s) => s.totalProgramWeeks) || 6;
   const multiWeekPlan = useAppStore((s) => s.multiWeekPlan);
   const isPremium = useAppStore((s) => s.isPremium);
@@ -96,15 +98,17 @@ export default function StretchesScreen() {
   const activeDayItem =
     weekDays.find((d) => d.key === activePlanDay) || weekDays[new Date().getDay() === 0 ? 6 : new Date().getDay() - 1];
 
-  const isWeekLocked = selectedViewingWeek > entitlements.maxProgramWeeks;
+  const isPlanLocked = selectedViewingWeek > entitlements.maxProgramWeeks;
+  const isProgressLocked = !isPlanLocked && selectedViewingWeek > currentProgramWeek;
+  const isWeekLocked = isPlanLocked || isProgressLocked;
 
   const fallbackPool: StretchExercise[] =
     liveCatalogStretches && liveCatalogStretches.length > 0
       ? liveCatalogStretches
       : CLINICAL_STRETCHES;
 
-  const activeWeekPlan =
-    (multiWeekPlan && (multiWeekPlan[selectedViewingWeek] as any)?.days) || weeklyPlan;
+  const rawWeekEntry = multiWeekPlan ? (multiWeekPlan[selectedViewingWeek] as any) : null;
+  const activeWeekPlan = rawWeekEntry?.plan || rawWeekEntry?.days || weeklyPlan;
 
   const daySession = useMemo(
     () => resolveDayWorkoutSession(activeWeekPlan, activeDayItem?.fullDayName || 'Monday', fallbackPool),
@@ -138,9 +142,14 @@ export default function StretchesScreen() {
   };
 
   const handleStartTraining = () => {
-    if (isWeekLocked) {
+    if (isPlanLocked) {
       haptics.warning();
       router.push('/membership');
+      return;
+    }
+    if (isProgressLocked) {
+      haptics.warning();
+      setSelectedViewingWeek(currentProgramWeek);
       return;
     }
     haptics.ctaPress();
@@ -214,7 +223,8 @@ export default function StretchesScreen() {
                 <TouchableOpacity
                   onPress={() => {
                     haptics.selection();
-                    if (isWeekLocked) router.push('/membership');
+                    if (isPlanLocked) router.push('/membership');
+                    else if (isProgressLocked) setSelectedViewingWeek(currentProgramWeek);
                     else router.push('/workout-categories');
                   }}
                   style={styles.statusChip}
@@ -226,7 +236,11 @@ export default function StretchesScreen() {
                     <Sparkles size={12} color={skyColors.primaryBlue} />
                   )}
                   <Text style={styles.statusChipText}>
-                    {isWeekLocked ? 'Pro Locked' : 'In progress'}
+                    {isPlanLocked
+                      ? 'Pro Locked'
+                      : isProgressLocked
+                        ? `Finish Week ${currentProgramWeek}`
+                        : 'In progress'}
                   </Text>
                 </TouchableOpacity>
               </View>
@@ -291,10 +305,30 @@ export default function StretchesScreen() {
                     <Play size={16} color="#FFFFFF" fill="#FFFFFF" />
                   )}
                   <Text style={styles.ctaText}>
-                    {isWeekLocked ? 'Unlock Week with Pro' : 'Go to training'}
+                    {isPlanLocked
+                      ? 'Unlock Week with Pro'
+                      : isProgressLocked
+                        ? `Return to Week ${currentProgramWeek}`
+                        : 'Go to training'}
                   </Text>
                 </LinearGradient>
               </Pressable>
+
+              {!isWeekLocked && selectedViewingWeek === currentProgramWeek && currentProgramWeek < totalProgramWeeks && weekPct >= 100 ? (
+                <TouchableOpacity
+                  onPress={() => {
+                    haptics.success();
+                    advanceToNextWeek();
+                  }}
+                  style={[styles.statusChip, { alignSelf: 'center', marginTop: 4, paddingVertical: 8, paddingHorizontal: 16 }]}
+                  activeOpacity={0.84}
+                >
+                  <Sparkles size={13} color={skyColors.primaryBlue} />
+                  <Text style={styles.statusChipText}>
+                    Unlock Week {currentProgramWeek + 1} →
+                  </Text>
+                </TouchableOpacity>
+              ) : null}
 
               {/* Exercise List */}
               <View style={styles.exerciseList}>
