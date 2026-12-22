@@ -19,6 +19,7 @@ import { useAppStore } from '../../lib/store';
 import { getLocalTodayDateStr } from '../../lib/dates';
 import { resolvePlanEntitlements } from '../../lib/entitlements';
 import { SLEEP_GOAL_HOURS } from '../../lib/constants';
+import { HEALTH_DISCLAIMER_SHORT } from '../../lib/nutrition-targets';
 import { useSafeLayout } from '../../hooks/useSafeLayout';
 import { choreography, haptics } from '../../lib/animations';
 import { skyColors, skyFonts } from '../../lib/theme';
@@ -189,7 +190,7 @@ export default function SleepScreen() {
                 })}
               </View>
               <Text style={{ fontFamily: skyFonts.regular, fontSize: 11, color: skyColors.textTertiary, textAlign: 'center' }}>
-                CDC / AASM adult reference: 7–9 hours/night
+                CDC / AASM adult reference: 7–9 hours/night • {HEALTH_DISCLAIMER_SHORT}
               </Text>
             </SkyCard>
           </Animated.View>

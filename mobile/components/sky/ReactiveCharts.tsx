@@ -31,6 +31,7 @@ import Animated, {
   withTiming,
 } from 'react-native-reanimated';
 import { skyColors, skyFonts } from '../../lib/theme';
+import { buildSegmentedArcs } from '../../lib/gauge-geometry';
 import { CLINICAL_EASE } from '../../lib/animations';
 
 const AnimatedCircle = Animated.createAnimatedComponent(Circle);
@@ -270,72 +271,92 @@ export function AnimatedRingGauge({
   );
 }
 
-/** Reactive 8-segment Home Gauge with sequential sweep */
+/**
+ * Reactive 8-segment Home Gauge rendered with 8 independent trigonometric SVG arc paths
+ * so every single gap (including 12 o'clock) is mathematically identical and NEVER merges.
+ * Supports either `filledMask` (8 booleans synced to Sleep/Nutrition/Stretches/Hydration)
+ * or `activeSegments` (0..8).
+ */
+function GaugeSegmentArc({
+  d,
+  active,
+  delayMs,
+  reduceMotion,
+}: {
+  d: string;
+  active: boolean;
+  delayMs: number;
+  reduceMotion: boolean;
+}) {
+  const fill = useSharedValue(active ? (reduceMotion ? 1 : 0) : 0);
+
+  useEffect(() => {
+    if (!active) {
+      fill.value = reduceMotion ? 0 : withTiming(0, { duration: 220, easing: CLINICAL_EASE });
+      return;
+    }
+    fill.value = reduceMotion
+      ? 1
+      : withDelay(delayMs, withTiming(1, { duration: 380, easing: CLINICAL_EASE }));
+  }, [active, delayMs, reduceMotion, fill]);
+
+  const animProps = useAnimatedProps(() => ({
+    opacity: fill.value,
+  }));
+
+  return (
+    <>
+      <Path
+        d={d}
+        fill="none"
+        stroke="#E2EEFC"
+        strokeWidth={11}
+        strokeLinecap="round"
+      />
+      <AnimatedPath
+        d={d}
+        fill="none"
+        stroke="#158DF2"
+        strokeWidth={11}
+        strokeLinecap="round"
+        animatedProps={animProps}
+      />
+    </>
+  );
+}
+
+const GAUGE_ARCS = buildSegmentedArcs({ count: 8, cx: 100, cy: 100, radius: 82, gapDeg: 13 });
+
 export function AnimatedSegmentedGauge({
   activeSegments,
+  filledMask,
   size = 204,
   children,
 }: {
   activeSegments: number;
+  filledMask?: boolean[];
   size?: number;
   children?: React.ReactNode;
 }) {
   const reduceMotion = useReducedMotion();
-  const count = Math.max(1, Math.min(8, activeSegments));
-  const progress = useSharedValue(reduceMotion ? 1 : 0);
-
-  useEffect(() => {
-    if (reduceMotion) {
-      progress.value = 1;
-    } else {
-      progress.value = 0;
-      progress.value = withDelay(
-        140,
-        withTiming(1, { duration: 900, easing: CLINICAL_EASE })
-      );
-    }
-  }, [count, reduceMotion, progress]);
-
-  // Each of 8 segments on r=82 spans 45deg arc; dash 45, gap 19.4 (circumference 515.22)
-  const segLen = 45;
-  const gapLen = 19.4;
-  const fullPattern = Array.from({ length: count })
-    .flatMap(() => [segLen, gapLen])
-    .concat([520])
-    .join(' ');
-  const totalDraw = count * (segLen + gapLen);
-
-  const animatedProps = useAnimatedProps(() => ({
-    strokeDashoffset: -9.7 + (1 - progress.value) * totalDraw,
-    opacity: 0.25 + progress.value * 0.75,
-  }));
+  const count = Math.max(0, Math.min(8, activeSegments));
 
   return (
     <View style={{ width: size, height: size, alignItems: 'center', justifyContent: 'center' }}>
-      <View style={[StyleSheet.absoluteFill, { transform: [{ rotate: '-90deg' }] }]}>
+      <View style={StyleSheet.absoluteFill}>
         <Svg width={size} height={size} viewBox="0 0 200 200">
-          <Circle
-            cx={100}
-            cy={100}
-            r={82}
-            fill="none"
-            stroke="#E2EEFC"
-            strokeWidth={11}
-            strokeDasharray="45 19.4"
-            strokeDashoffset={-9.7}
-            strokeLinecap="round"
-          />
-          <AnimatedCircle
-            cx={100}
-            cy={100}
-            r={82}
-            fill="none"
-            stroke="#158DF2"
-            strokeWidth={11}
-            strokeDasharray={fullPattern}
-            strokeLinecap="round"
-            animatedProps={animatedProps}
-          />
+          {GAUGE_ARCS.map((arc, idx) => {
+            const isActive = filledMask ? Boolean(filledMask[idx]) : idx < count;
+            return (
+              <GaugeSegmentArc
+                key={arc.index}
+                d={arc.path}
+                active={isActive}
+                delayMs={90 + idx * 65}
+                reduceMotion={Boolean(reduceMotion)}
+              />
+            );
+          })}
         </Svg>
       </View>
       <View style={styles.centerOverlay}>{children}</View>

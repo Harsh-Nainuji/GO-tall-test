@@ -30,6 +30,8 @@ export default function TabLayout() {
       tabBar={(props) => <FloatingBottomNav {...props} />}
       screenOptions={{
         headerShown: false,
+        animation: 'fade',
+        sceneStyle: { backgroundColor: '#F3F8FF' },
       }}
     >
       {/* 3 Primary Visible Tabs */}

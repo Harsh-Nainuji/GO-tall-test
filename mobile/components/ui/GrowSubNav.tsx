@@ -1,7 +1,14 @@
-import React from 'react';
-import { ScrollView, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
+import React, { useEffect, useRef, useState } from 'react';
+import { LayoutChangeEvent, ScrollView, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
 import { useRouter } from 'expo-router';
+import Animated, {
+  useAnimatedStyle,
+  useReducedMotion,
+  useSharedValue,
+  withSpring,
+} from 'react-native-reanimated';
 import Svg, { Path } from 'react-native-svg';
+import { haptics } from '../../lib/animations';
 import { skyColors, skyFonts, skyRadii, skyShadows } from '../../lib/theme';
 
 export type GrowSubTabKey = 'stretches' | 'nutrition' | 'sleep' | 'hydration' | 'todos';
@@ -69,15 +76,57 @@ function SubNavIcon({ tabKey, color }: { tabKey: GrowSubTabKey; color: string })
 
 export default function GrowSubNav({ activeTab, proLockedTabs }: GrowSubNavProps) {
   const router = useRouter();
+  const reduceMotion = useReducedMotion();
+  const scrollRef = useRef<any>(null);
+  const [layouts, setLayouts] = useState<Partial<Record<GrowSubTabKey, { x: number; width: number }>>>({});
+
+  const indicatorX = useSharedValue(0);
+  const indicatorW = useSharedValue(0);
+  const hasMeasured = Boolean(layouts[activeTab]);
+
+  useEffect(() => {
+    const target = layouts[activeTab];
+    if (!target) return;
+    if (reduceMotion || indicatorW.value === 0) {
+      indicatorX.value = target.x;
+      indicatorW.value = target.width;
+    } else {
+      indicatorX.value = withSpring(target.x, { damping: 20, stiffness: 220, mass: 0.8 });
+      indicatorW.value = withSpring(target.width, { damping: 20, stiffness: 220, mass: 0.8 });
+    }
+    scrollRef.current?.scrollTo({ x: Math.max(0, target.x - 40), animated: !reduceMotion });
+  }, [activeTab, layouts, reduceMotion, indicatorX, indicatorW]);
+
+  const slidingPillStyle = useAnimatedStyle(() => ({
+    transform: [{ translateX: indicatorX.value }],
+    width: indicatorW.value,
+  }));
+
+  const handleLayout = (key: GrowSubTabKey) => (e: LayoutChangeEvent) => {
+    const { x, width } = e.nativeEvent.layout;
+    setLayouts((prev) => {
+      const existing = prev[key];
+      if (existing && Math.abs(existing.x - x) < 1 && Math.abs(existing.width - width) < 1) {
+        return prev;
+      }
+      return { ...prev, [key]: { x, width } };
+    });
+  };
 
   return (
     <View style={styles.subnavWrap}>
       <View style={styles.subnavPill}>
         <ScrollView
+          ref={scrollRef}
           horizontal
           showsHorizontalScrollIndicator={false}
           contentContainerStyle={styles.scrollContent}
         >
+          {/* Smooth sliding spring highlight pill */}
+          {hasMeasured ? (
+            <Animated.View style={[styles.slidingPill, slidingPillStyle]} pointerEvents="none" />
+          ) : null}
+
           {GROW_SUB_TABS.map((item) => {
             const isActive = item.key === activeTab;
             const isPro = Boolean(proLockedTabs?.[item.key]);
@@ -87,15 +136,20 @@ export default function GrowSubNav({ activeTab, proLockedTabs }: GrowSubNavProps
               <TouchableOpacity
                 key={item.key}
                 activeOpacity={0.82}
+                onLayout={handleLayout(item.key)}
                 onPress={() => {
                   if (!isActive) {
+                    haptics.selection();
                     router.replace(`/(tabs)/${item.key}` as any);
                   }
                 }}
                 accessibilityRole="tab"
                 accessibilityLabel={item.label}
                 accessibilityState={{ selected: isActive }}
-                style={[styles.item, isActive && styles.itemActive]}
+                style={[
+                  styles.item,
+                  isActive && !hasMeasured && styles.itemActiveFallback,
+                ]}
               >
                 <SubNavIcon tabKey={item.key} color={tint} />
                 <Text style={[styles.label, isActive && styles.labelActive]}>
@@ -115,22 +169,39 @@ export default function GrowSubNav({ activeTab, proLockedTabs }: GrowSubNavProps
 
 const styles = StyleSheet.create({
   subnavWrap: {
+    width: '100%',
     paddingTop: 6,
     paddingHorizontal: 16,
     paddingBottom: 14,
   },
   subnavPill: {
+    width: '100%',
     backgroundColor: skyColors.surfaceWhite,
     borderWidth: 1,
     borderColor: skyColors.borderSubtle,
     borderRadius: skyRadii.pill,
     padding: 5,
+    overflow: 'hidden',
     ...skyShadows.sm,
   },
   scrollContent: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: 4,
+    position: 'relative',
+  },
+  slidingPill: {
+    position: 'absolute',
+    top: 0,
+    bottom: 0,
+    left: 0,
+    borderRadius: skyRadii.pill,
+    backgroundColor: skyColors.primaryBlue,
+    shadowColor: skyColors.primaryBlue,
+    shadowOffset: { width: 0, height: 4 },
+    shadowOpacity: 0.28,
+    shadowRadius: 12,
+    elevation: 4,
   },
   item: {
     flexDirection: 'row',
@@ -140,13 +211,8 @@ const styles = StyleSheet.create({
     paddingHorizontal: 13,
     borderRadius: skyRadii.pill,
   },
-  itemActive: {
+  itemActiveFallback: {
     backgroundColor: skyColors.primaryBlue,
-    shadowColor: skyColors.primaryBlue,
-    shadowOffset: { width: 0, height: 4 },
-    shadowOpacity: 0.28,
-    shadowRadius: 12,
-    elevation: 4,
   },
   label: {
     fontFamily: skyFonts.bold,

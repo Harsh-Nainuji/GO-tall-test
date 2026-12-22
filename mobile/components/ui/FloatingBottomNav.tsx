@@ -1,9 +1,16 @@
-import React from 'react';
-import { Platform, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
+import React, { useEffect, useState } from 'react';
+import { LayoutChangeEvent, Platform, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
 import { BlurView } from 'expo-blur';
-import { useSafeLayout } from '../../hooks/useSafeLayout';
-import { skyColors, skyFonts, skyRadii, skyShadows } from '../../lib/theme';
+import Animated, {
+  useAnimatedStyle,
+  useReducedMotion,
+  useSharedValue,
+  withSpring,
+} from 'react-native-reanimated';
 import Svg, { Path } from 'react-native-svg';
+import { useSafeLayout } from '../../hooks/useSafeLayout';
+import { haptics } from '../../lib/animations';
+import { skyColors, skyFonts, skyRadii, skyShadows } from '../../lib/theme';
 
 export const GROW_ROUTE_NAMES = new Set([
   'stretches',
@@ -42,10 +49,7 @@ function NavIcon({ tabKey, color }: { tabKey: 'home' | 'stretches' | 'ai-coach';
   if (tabKey === 'home') {
     return (
       <Svg width={22} height={22} viewBox="0 0 24 24" fill="none">
-        <Path
-          d="M10 20v-6h4v6h5v-8h3L12 3 2 12h3v8z"
-          fill={color}
-        />
+        <Path d="M10 20v-6h4v6h5v-8h3L12 3 2 12h3v8z" fill={color} />
       </Svg>
     );
   }
@@ -80,7 +84,33 @@ export default function FloatingBottomNav({
   navigation,
 }: FloatingBottomNavProps) {
   const safeLayout = useSafeLayout();
+  const reduceMotion = useReducedMotion();
   const activeRouteName = state.routes[state.index]?.name;
+  const [rowWidth, setRowWidth] = useState(0);
+
+  const activeIdx = isGrowRouteActive(activeRouteName)
+    ? 1
+    : activeRouteName === 'ai-coach'
+      ? 2
+      : 0;
+
+  const pillX = useSharedValue(0);
+
+  useEffect(() => {
+    if (rowWidth <= 0) return;
+    const slotW = rowWidth / 3;
+    const targetX = activeIdx * slotW;
+    if (reduceMotion) {
+      pillX.value = targetX;
+    } else {
+      pillX.value = withSpring(targetX, { damping: 20, stiffness: 220, mass: 0.78 });
+    }
+  }, [activeIdx, rowWidth, reduceMotion, pillX]);
+
+  const slidingStyle = useAnimatedStyle(() => ({
+    transform: [{ translateX: pillX.value }],
+    width: rowWidth > 0 ? rowWidth / 3 : 0,
+  }));
 
   if (shouldHideFloatingNav(activeRouteName)) {
     return null;
@@ -94,18 +124,23 @@ export default function FloatingBottomNav({
 
   const bottomOffset = safeLayout.dockBottom;
 
-  const innerContent = (
-    <View style={styles.row}>
-      {tabs.map(({ key, label }) => {
-        const isActive =
-          key === 'stretches'
-            ? isGrowRouteActive(activeRouteName)
-            : activeRouteName === key;
+  const handleRowLayout = (e: LayoutChangeEvent) => {
+    setRowWidth(e.nativeEvent.layout.width);
+  };
 
+  const innerContent = (
+    <View style={styles.row} onLayout={handleRowLayout}>
+      {rowWidth > 0 ? (
+        <Animated.View style={[styles.slidingHighlight, slidingStyle]} pointerEvents="none" />
+      ) : null}
+
+      {tabs.map(({ key, label }, idx) => {
+        const isActive = idx === activeIdx;
         const targetRoute = state.routes.find((r) => r.name === key);
 
         const onPress = () => {
           if (!targetRoute) return;
+          haptics.selection();
           const event = emitter
             ? emitter.emit({
                 type: 'tabPress',
@@ -137,7 +172,7 @@ export default function FloatingBottomNav({
             accessibilityRole="tab"
             accessibilityLabel={label}
             accessibilityState={{ selected: isActive }}
-            style={[styles.tabButton, isActive && styles.tabButtonActive]}
+            style={[styles.tabButton, isActive && rowWidth === 0 && styles.tabButtonActiveFallback]}
           >
             <NavIcon tabKey={key} color={tint} />
             <Text
@@ -155,7 +190,14 @@ export default function FloatingBottomNav({
   return (
     <View
       pointerEvents="box-none"
-      style={[styles.outerContainer, { bottom: bottomOffset }]}
+      style={[
+        styles.outerContainer,
+        {
+          bottom: bottomOffset,
+          left: Math.max(16, safeLayout.horizontalPadding),
+          right: Math.max(16, safeLayout.horizontalPadding),
+        },
+      ]}
     >
       {Platform.OS === 'ios' ? (
         <BlurView intensity={80} tint="light" style={[styles.pillShell, styles.iosShell]}>
@@ -171,8 +213,6 @@ export default function FloatingBottomNav({
 const styles = StyleSheet.create({
   outerContainer: {
     position: 'absolute',
-    left: 36,
-    right: 36,
     alignItems: 'center',
   },
   pillShell: {
@@ -195,9 +235,19 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
+    position: 'relative',
+  },
+  slidingHighlight: {
+    position: 'absolute',
+    top: 0,
+    bottom: 0,
+    left: 0,
+    borderRadius: skyRadii.pill,
+    backgroundColor: skyColors.surfaceTint,
   },
   tabButton: {
     flex: 1,
+    minWidth: 0,
     flexDirection: 'column',
     alignItems: 'center',
     justifyContent: 'center',
@@ -206,7 +256,7 @@ const styles = StyleSheet.create({
     paddingHorizontal: 6,
     borderRadius: skyRadii.pill,
   },
-  tabButtonActive: {
+  tabButtonActiveFallback: {
     backgroundColor: skyColors.surfaceTint,
   },
   tabLabel: {

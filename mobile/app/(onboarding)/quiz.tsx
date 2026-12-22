@@ -178,22 +178,18 @@ export default function QuizScreen() {
 
             <View style={styles.stagePill}>
               <Text style={styles.stagePillText}>
-                STAGE {currentStage.stage} OF 4 • {currentStage.title}
+                Step {currentStep} of {totalSteps} • {currentStage.title}
               </Text>
             </View>
 
             <TouchableOpacity
               onPress={() => setIsAuthModalVisible(true)}
               style={styles.quizSignInPill}
-              activeOpacity={0.7}
+              activeOpacity={0.78}
               accessibilityLabel="Direct Sign In"
             >
               <Text style={styles.quizSignInText}>Sign In</Text>
             </TouchableOpacity>
-
-            <View style={styles.stepCounterPill}>
-              <Text style={styles.stepCounterText}>{currentStep}/{totalSteps}</Text>
-            </View>
           </View>
 
           {/* Smooth Animated Progress Line */}
@@ -1207,65 +1203,82 @@ const styles = StyleSheet.create({
   backButton: {
     width: 38,
     height: 38,
-    borderRadius: 19,
-    backgroundColor: 'rgba(255, 255, 255, 0.7)',
-    borderWidth: 1.5,
-    borderColor: 'rgba(255, 255, 255, 0.85)',
+    borderRadius: 12,
+    backgroundColor: '#FFFFFF',
+    borderWidth: 1,
+    borderColor: 'rgba(4, 30, 58, 0.06)',
+    shadowColor: '#041E3A',
+    shadowOffset: { width: 0, height: 2 },
+    shadowOpacity: 0.035,
+    shadowRadius: 8,
+    elevation: 1,
     alignItems: 'center',
     justifyContent: 'center',
   },
   stagePill: {
-    paddingHorizontal: 12,
-    paddingVertical: 5,
-    borderRadius: 14,
-    backgroundColor: 'rgba(240, 249, 255, 0.85)',
+    paddingHorizontal: 13,
+    paddingVertical: 7,
+    borderRadius: 999,
+    backgroundColor: '#FFFFFF',
     borderWidth: 1,
-    borderColor: 'rgba(186, 230, 253, 0.85)',
+    borderColor: 'rgba(4, 30, 58, 0.06)',
+    shadowColor: '#041E3A',
+    shadowOffset: { width: 0, height: 2 },
+    shadowOpacity: 0.035,
+    shadowRadius: 8,
+    elevation: 1,
+    flexShrink: 1,
   },
   stagePillText: {
-    fontSize: 10,
-    fontWeight: '800',
-    color: '#0284C7',
-    letterSpacing: 0.5,
+    fontFamily: 'Outfit_700Bold',
+    fontSize: 11.5,
+    color: '#158DF2',
+    letterSpacing: -0.1,
   },
   quizSignInPill: {
-    paddingHorizontal: 10,
-    paddingVertical: 5,
-    borderRadius: 14,
-    backgroundColor: 'rgba(255, 255, 255, 0.75)',
+    paddingHorizontal: 13,
+    paddingVertical: 7,
+    borderRadius: 999,
+    backgroundColor: '#FFFFFF',
     borderWidth: 1,
-    borderColor: 'rgba(2, 132, 199, 0.4)',
+    borderColor: 'rgba(4, 30, 58, 0.06)',
+    shadowColor: '#041E3A',
+    shadowOffset: { width: 0, height: 2 },
+    shadowOpacity: 0.035,
+    shadowRadius: 8,
+    elevation: 1,
+    flexShrink: 0,
   },
   quizSignInText: {
-    fontSize: 11,
-    fontWeight: '800',
-    color: '#0284C7',
+    fontFamily: 'Outfit_700Bold',
+    fontSize: 12,
+    color: '#041E3A',
   },
   stepCounterPill: {
     paddingHorizontal: 10,
     paddingVertical: 5,
-    borderRadius: 14,
-    backgroundColor: 'rgba(255, 255, 255, 0.7)',
-    borderWidth: 1.5,
-    borderColor: 'rgba(255, 255, 255, 0.85)',
+    borderRadius: 999,
+    backgroundColor: '#FFFFFF',
+    borderWidth: 1,
+    borderColor: 'rgba(4, 30, 58, 0.06)',
   },
   stepCounterText: {
+    fontFamily: 'Outfit_700Bold',
     fontSize: 11,
-    fontWeight: '800',
-    color: '#0F172A',
+    color: '#041E3A',
     fontVariant: ['tabular-nums'],
   },
   progressBarTrack: {
     width: '100%',
-    height: 5,
-    borderRadius: 2.5,
-    backgroundColor: 'rgba(255, 255, 255, 0.5)',
+    height: 6,
+    borderRadius: 999,
+    backgroundColor: '#E2EEFC',
     overflow: 'hidden',
   },
   progressBarFill: {
     height: '100%',
-    backgroundColor: '#0284C7',
-    borderRadius: 2.5,
+    backgroundColor: '#158DF2',
+    borderRadius: 999,
   },
   scrollContent: {
     paddingHorizontal: 20,
@@ -1313,51 +1326,61 @@ const styles = StyleSheet.create({
     fontSize: 18,
   },
   questionTitle: {
-    fontSize: 22,
-    fontWeight: '900',
-    color: '#0F172A',
-    letterSpacing: -0.5,
-    marginTop: 2,
+    fontFamily: 'Outfit_800ExtraBold',
+    fontSize: 26,
+    color: '#041E3A',
+    letterSpacing: -0.6,
+    lineHeight: 31,
+    marginTop: 4,
   },
   questionSubtitle: {
-    fontSize: 13,
-    fontWeight: '500',
-    color: '#475569',
-    lineHeight: 18,
-    marginTop: 4,
-    marginBottom: 16,
+    fontFamily: 'Outfit_500Medium',
+    fontSize: 14,
+    color: '#5A7189',
+    lineHeight: 20,
+    marginTop: 6,
+    marginBottom: 18,
   },
   cardList: {
-    gap: 10,
-    marginBottom: 16,
+    gap: 11,
+    marginBottom: 18,
+    width: '100%',
   },
-  // Authentic Frosted Glass Option Card (NO white opaque squares!)
+  // Exact onboarding.html crisp white elevated option card
   optionCard: {
+    width: '100%',
     padding: 16,
     borderRadius: 20,
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
+    shadowColor: '#041E3A',
+    shadowOffset: { width: 0, height: 6 },
+    shadowOpacity: 0.045,
+    shadowRadius: 18,
+    elevation: 2,
   },
   optionCardInactive: {
-    backgroundColor: 'rgba(255, 255, 255, 0.40)',
+    backgroundColor: '#FFFFFF',
     borderWidth: 1.5,
-    borderColor: 'rgba(255, 255, 255, 0.85)',
+    borderColor: 'rgba(4, 30, 58, 0.06)',
   },
   optionCardActive: {
-    backgroundColor: 'rgba(224, 242, 254, 0.70)',
+    backgroundColor: '#FBFDFF',
     borderWidth: 2,
-    borderColor: '#0284C7',
-    shadowColor: '#0284C7',
-    shadowOffset: { width: 0, height: 4 },
-    shadowOpacity: 0.22,
-    shadowRadius: 10,
+    borderColor: '#158DF2',
+    shadowColor: '#158DF2',
+    shadowOffset: { width: 0, height: 8 },
+    shadowOpacity: 0.14,
+    shadowRadius: 18,
+    elevation: 4,
   },
   optionLeft: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: 12,
     flex: 1,
+    minWidth: 0,
     marginRight: 8,
   },
   // Modern 3D Glass Badges for Question 1

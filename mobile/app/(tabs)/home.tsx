@@ -37,6 +37,7 @@ import { calculateTarget, cmToFtIn } from '../../lib/growth-calc';
 import { getLocalTodayDateStr } from '../../lib/dates';
 import { choreography, haptics } from '../../lib/animations';
 import { skyColors, skyFonts } from '../../lib/theme';
+import { computeDailyRingSegments } from '../../lib/gauge-geometry';
 
 import {
   AnimatedNumber,
@@ -252,27 +253,11 @@ export default function HomeScreen() {
   const waterTotalMl = todayWaterLogs.reduce((sum, l) => sum + (l.amount_ml || 0), 0);
   const waterPct = waterGoal > 0 ? Math.min(100, Math.round((waterTotalMl / waterGoal) * 100)) : 0;
 
-  // 8-Segment SVG Gauge animation (circumference = 515.22, 8 slots = 64.4px each: 45 dash + 19.4 gap)
-  const activeSegments = Math.max(1, Math.min(8, Math.round((accuracyPct / 100) * 8)));
-  const activeDashPattern = useMemo(() => {
-    const parts: string[] = [];
-    for (let i = 0; i < activeSegments; i++) {
-      parts.push('45', '19.4');
-    }
-    parts.push('520');
-    return parts.join(' ');
-  }, [activeSegments]);
-
-  const gaugeOpacity = useSharedValue(reduceMotion ? 1 : 0);
-  useEffect(() => {
-    gaugeOpacity.value = reduceMotion
-      ? 1
-      : withDelay(180, withTiming(1, { duration: choreography.ringSweepDuration, easing: choreography.ease }));
-  }, [reduceMotion, gaugeOpacity]);
-
-  const animatedGaugeProps = useAnimatedProps(() => ({
-    opacity: gaugeOpacity.value,
-  }));
+  // Live 8-segment ring synced directly to the 4 real daily pillars (2 segments each)
+  const { filledCount: activeSegments, filledMask: ringFilledMask } = useMemo(
+    () => computeDailyRingSegments({ sleepPct, nutritionPct, stretchPct, waterPct }),
+    [sleepPct, nutritionPct, stretchPct, waterPct]
+  );
 
   const navigateWithHaptic = (path: string) => {
     haptics.ctaPress();
@@ -390,8 +375,8 @@ export default function HomeScreen() {
                 </Text>
               </View>
 
-              {/* Live Reactive 8-Segment Circular Gauge */}
-              <AnimatedSegmentedGauge activeSegments={activeSegments} size={204}>
+              {/* Live Reactive 8-Segment Circular Gauge (synced to 4 daily habits) */}
+              <AnimatedSegmentedGauge activeSegments={activeSegments} filledMask={ringFilledMask} size={204}>
                 <Text style={styles.gaugeLabel}>Projected Height</Text>
                 <Text style={styles.gaugeHeight} maxFontSizeMultiplier={1.15}>
                   {projectedFtIn}
@@ -408,7 +393,7 @@ export default function HomeScreen() {
               </AnimatedSegmentedGauge>
 
               <Text style={styles.disclaimerText}>
-                Estimated projection • Not a medical diagnosis
+                {activeSegments}/8 daily goals active • Estimated projection
               </Text>
             </SkyCard>
           </Animated.View>

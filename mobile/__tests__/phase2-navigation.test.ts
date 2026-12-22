@@ -20,6 +20,50 @@ jest.mock('react-native', () => ({
 jest.mock('react-native-safe-area-context', () => ({
   useSafeAreaInsets: () => ({ top: 0, bottom: 0, left: 0, right: 0 }),
 }));
+jest.mock('react-native-reanimated', () => {
+  const animChain = () => ({
+    duration: animChain,
+    delay: animChain,
+    easing: animChain,
+    springify: animChain,
+    damping: animChain,
+    stiffness: animChain,
+  });
+  return {
+    __esModule: true,
+    default: { View: 'View' },
+    Easing: {
+      bezier: () => () => 0,
+      out: (f: any) => f,
+      in: (f: any) => f,
+      inOut: (f: any) => f,
+      cubic: () => 0,
+      quad: () => 0,
+      ease: () => 0,
+    },
+    FadeIn: animChain(),
+    FadeInUp: animChain(),
+    FadeInDown: animChain(),
+    FadeOut: animChain(),
+    useAnimatedStyle: () => ({}),
+    useReducedMotion: () => false,
+    useSharedValue: (v: any) => ({ value: v }),
+    withSpring: (v: any) => v,
+    withTiming: (v: any) => v,
+    withDelay: (_d: any, v: any) => v,
+  };
+});
+jest.mock('expo-haptics', () => ({
+  selectionAsync: jest.fn(async () => {}),
+  impactAsync: jest.fn(async () => {}),
+  notificationAsync: jest.fn(async () => {}),
+  ImpactFeedbackStyle: { Light: 'light', Medium: 'medium' },
+  NotificationFeedbackType: { Success: 'success', Warning: 'warning' },
+}));
+jest.mock('../lib/animations', () => ({
+  haptics: { selection: jest.fn(), ctaPress: jest.fn(), success: jest.fn(), warning: jest.fn() },
+  choreography: {},
+}));
 jest.mock('react-native-svg', () => ({
   __esModule: true,
   default: 'Svg',

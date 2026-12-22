@@ -51,6 +51,8 @@ export default function SkyCard({
 
 const styles = StyleSheet.create({
   shadowHost: {
+    width: '100%',
+    maxWidth: '100%',
     backgroundColor: '#FFFFFF',
     overflow: 'visible',
     ...Platform.select({

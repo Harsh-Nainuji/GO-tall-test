@@ -2,3 +2,20 @@
 @tailwind components;
 @tailwind utilities;
 
+/* Global fluid viewport lock — prevents horizontal overflow on all iPhone / Android web widths */
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+}
+
+html,
+body,
+#root {
+  width: 100%;
+  max-width: 100%;
+  overflow-x: hidden;
+  margin: 0;
+  padding: 0;
+  background-color: #f3f8ff;
+}
