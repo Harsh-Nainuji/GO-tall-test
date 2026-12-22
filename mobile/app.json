@@ -23,7 +23,7 @@
     },
     "ios": {
       "supportsTablet": false,
-      "usesAppleSignIn": false,
+      "usesAppleSignIn": true,
       "bundleIdentifier": "com.tallgrame.app",
       "buildNumber": "3",
       "jsEngine": "hermes",
