@@ -156,6 +156,7 @@
       "typedRoutes": true
     },
     "extra": {
+      "apiUrl": "https://tallgramadmin.vercel.app",
       "router": {
         "asyncRoutes": {
           "web": true

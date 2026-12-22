@@ -17,7 +17,9 @@ import {
 import { useWaterStore } from '../store/waterStore';
 
 const ADMIN_API_BASE_URL =
-  process.env.EXPO_PUBLIC_API_URL || process.env.NEXT_PUBLIC_APP_URL || '';
+  process.env.EXPO_PUBLIC_API_URL ||
+  process.env.NEXT_PUBLIC_APP_URL ||
+  'https://tallgramadmin.vercel.app';
 
 function mapPlanNameToCanonical(planNameOrId: string | undefined | null, isPremFlag?: boolean): {
   isPremium: boolean;

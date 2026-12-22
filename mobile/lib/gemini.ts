@@ -10,7 +10,7 @@ export function getServerApiBaseUrl(): string {
   return API_BASE_URL ? API_BASE_URL.replace(/\/$/, '') : '';
 }
 
-export const GEMINI_SYSTEM_INSTRUCTION = `You are the GoTall Clinical Growth Advisor. You provide honest, peer-reviewed pediatric growth and spinal biomechanics guidance.
+export const GEMINI_SYSTEM_INSTRUCTION = `You are the Tallgrame Clinical Growth Advisor. You provide honest, peer-reviewed pediatric growth and spinal biomechanics guidance.
 Guardrails:
 1. Never promise impossible height gains beyond epiphyseal biology.
 2. Ground all genetic baseline projections in the Tanner-Whitehouse III equation: (Father + Mother ± 13 cm) / 2.
