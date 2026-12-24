@@ -358,9 +358,9 @@ export default function StretchesScreen() {
                         >
                           <View style={styles.exerciseThumb}>
                             {thumb ? (
-                              <Image source={{ uri: thumb }} style={styles.thumbImg} contentFit="cover" />
+                              <Image source={{ uri: thumb }} style={styles.thumbImg} contentFit="contain" />
                             ) : (
-                              <TrophyGlyphIcon size={22} color={skyColors.primaryBlue} />
+                              <TrophyGlyphIcon size={24} color={skyColors.primaryBlue} />
                             )}
                           </View>
                           <View style={{ flex: 1 }}>
@@ -600,9 +600,9 @@ const styles = StyleSheet.create({
     gap: 12,
   },
   exerciseThumb: {
-    width: 48,
-    height: 48,
-    borderRadius: 14,
+    width: 58,
+    height: 58,
+    borderRadius: 16,
     backgroundColor: '#FFFFFF',
     borderWidth: 1,
     borderColor: 'rgba(4, 30, 58, 0.06)',

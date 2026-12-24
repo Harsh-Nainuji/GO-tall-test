@@ -42,7 +42,7 @@ function ExerciseVideoPlayer({ uri }: { uri: string }) {
 
 function DefaultStretchSilhouette() {
   return (
-    <Svg width={146} height={146} viewBox="0 0 200 200" fill="none">
+    <Svg width={186} height={186} viewBox="0 0 200 200" fill="none">
       <Ellipse cx={105} cy={182} rx={58} ry={8} fill="#DCE8F7" />
       <Circle cx={48} cy={82} r={14} fill="#3B536D" />
       <Path d="M62 76 L58 148" stroke="#3B536D" strokeWidth={13} strokeLinecap="round" />
@@ -236,7 +236,7 @@ export default function StretchTimerModal({
               isVideo ? (
                 <ExerciseVideoPlayer uri={mediaUrl} />
               ) : (
-                <Image source={{ uri: mediaUrl }} style={styles.mediaPlayer} contentFit="cover" />
+                <Image source={{ uri: mediaUrl }} style={styles.mediaPlayer} contentFit="contain" />
               )
             ) : (
               <DefaultStretchSilhouette />
@@ -410,17 +410,33 @@ const styles = StyleSheet.create({
     gap: 12,
   },
   illustrationWrap: {
-    width: 164,
-    height: 164,
-    borderRadius: 28,
+    width: '100%',
+    maxWidth: 340,
+    height: 248,
+    borderRadius: 26,
+    backgroundColor: '#FFFFFF',
+    borderWidth: 1,
+    borderColor: 'rgba(4, 30, 58, 0.06)',
     overflow: 'hidden',
     alignItems: 'center',
     justifyContent: 'center',
+    ...Platform.select({
+      ios: {
+        shadowColor: '#041E3A',
+        shadowOffset: { width: 0, height: 6 },
+        shadowOpacity: 0.05,
+        shadowRadius: 16,
+      },
+      android: {
+        elevation: 3,
+      },
+      default: {},
+    }),
   },
   mediaPlayer: {
     width: '100%',
     height: '100%',
-    borderRadius: 24,
+    borderRadius: 22,
   },
   pagerDots: {
     flexDirection: 'row',

@@ -17,7 +17,7 @@ import { LinearGradient } from 'expo-linear-gradient';
 import { useRouter } from 'expo-router';
 import Animated, { FadeInUp, useReducedMotion } from 'react-native-reanimated';
 import Svg, { Path } from 'react-native-svg';
-import { ArrowLeft, ArrowRight, Share2, Volume2, VolumeX } from 'lucide-react-native';
+import { ArrowLeft, Share2, Volume2, VolumeX } from 'lucide-react-native';
 
 import { useAppStore } from '../../lib/store';
 import { queryGeminiAdvisor } from '../../lib/gemini';
@@ -72,6 +72,7 @@ export default function AICoachScreen({
   const reduceMotion = useReducedMotion();
   const scrollRef = useRef<any>(null);
 
+  const user = useAppStore((s) => s.user);
   const quizData = useAppStore((s) => s.quizData);
   const chatMessages = useAppStore((s) => s.chatMessages);
   const addChatMessage = useAppStore((s) => s.addChatMessage);
@@ -80,7 +81,8 @@ export default function AICoachScreen({
   const subscriptionTier = useAppStore((s) => s.subscriptionTier) || 'Free Starter';
 
   const persona = getAdvisorPersona(quizData?.gender);
-  const firstName = persona.name.replace(/^Dr\.\s*/i, '');
+  const coachName = persona.name.replace(/^Dr\.\s*/i, '');
+  const userFirstName = (user?.name || '').trim().split(/\s+/)[0] || '';
   const quota = getAiQuota();
   const isUnlimited = quota.remaining === 9999 || quota.limit === -1;
   const usedCount = Math.max(0, Number(quota.used) || 0);
@@ -90,6 +92,10 @@ export default function AICoachScreen({
   const [sending, setSending] = useState(false);
   const [speakingId, setSpeakingId] = useState<string | null>(null);
   const [promptChips, setPromptChips] = useState<string[]>(DEFAULT_PROMPTS);
+
+  // Treat default seeded welcome message as clean Gemini empty state until user starts chatting
+  const visibleMessages = chatMessages.filter((m) => m.id !== 'msg-welcome');
+  const isEmptyState = visibleMessages.length === 0;
 
   useEffect(() => {
     let active = true;
@@ -108,7 +114,7 @@ export default function AICoachScreen({
           if (live.length > 0) setPromptChips(live.slice(0, 6));
         }
       } catch {
-        // Fallback silently to DEFAULT_PROMPTS matching ai-coach.html
+        // Fallback silently to DEFAULT_PROMPTS
       }
     })();
     return () => {
@@ -146,7 +152,7 @@ export default function AICoachScreen({
         growthRate: quizData?.growthRate,
       });
 
-      if (res?.text) {
+      if (res?.text && !res?.error && !res?.quotaExhausted) {
         incrementAiQuestionsUsed();
         addChatMessage({
           role: 'assistant',
@@ -157,10 +163,9 @@ export default function AICoachScreen({
         addChatMessage({
           role: 'assistant',
           text:
-            typeof res?.error === 'string' && res.error
-              ? res.error
-              : 'Could not reach the AI Coach endpoint right now. Please try again shortly.',
-          citation: 'Connection Notice',
+            res?.text ||
+            'Could not reach the AI Coach endpoint right now. Please try again shortly.',
+          citation: res?.citation || 'Connection Notice',
         });
       }
     } catch {
@@ -187,16 +192,16 @@ export default function AICoachScreen({
   };
 
   const bottomClearance = isTabScreen
-    ? safeLayout.dockBottom + safeLayout.dockHeight + 14
+    ? safeLayout.dockBottom + safeLayout.dockHeight + 12
     : safeLayout.sheetBottomPadding;
 
   return (
     <View style={styles.root}>
       <StatusBar style="dark" />
-      <SkyRadialGlow opacity={0.12} heightRatio={0.55} />
+      <SkyRadialGlow opacity={0.1} heightRatio={0.5} />
 
       <SafeAreaView edges={['top', 'left', 'right']} style={styles.safe}>
-        {/* Top Bar — exact ai-coach.html (spacer + centered title + dynamic quota pill) */}
+        {/* Minimal Gemini-style Top Bar (Tallgrame Sky Colors) */}
         <Animated.View
           entering={reduceMotion ? undefined : choreography.header()}
           style={[styles.topBar, { paddingHorizontal: safeLayout.horizontalPadding }]}
@@ -214,10 +219,17 @@ export default function AICoachScreen({
               >
                 <ArrowLeft size={18} color={skyColors.textNavy} strokeWidth={2.4} />
               </TouchableOpacity>
-            ) : null}
+            ) : (
+              <View style={styles.brandMini}>
+                <SparkleCoachIcon size={16} color={skyColors.primaryBlue} />
+              </View>
+            )}
           </View>
 
-          <Text style={styles.title}>AI Coach</Text>
+          <View style={styles.titleCenter}>
+            <Text style={styles.title}>{coachName}</Text>
+            <Text style={styles.titleSub}>AI Height Coach</Text>
+          </View>
 
           <TouchableOpacity
             onPress={() => {
@@ -236,33 +248,36 @@ export default function AICoachScreen({
 
         <KeyboardAvoidingView
           style={{ flex: 1, minWidth: 0 }}
-          behavior={Platform.OS === 'ios' ? 'padding' : undefined}
+          behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
+          keyboardVerticalOffset={Platform.OS === 'ios' ? 0 : 12}
         >
+          {/* Main Canvas — Clean Gemini Empty Greeting or Editorial Thread */}
           <ScrollView
             ref={scrollRef}
             contentContainerStyle={[
               styles.scrollContent,
               { paddingHorizontal: safeLayout.horizontalPadding },
+              isEmptyState && styles.scrollContentCentered,
             ]}
             showsVerticalScrollIndicator={false}
             keyboardShouldPersistTaps="handled"
           >
-            {chatMessages.length === 0 ? (
+            {isEmptyState ? (
               <Animated.View
                 entering={reduceMotion ? undefined : choreography.hero()}
-                style={styles.emptyState}
+                style={styles.geminiHero}
               >
-                {/* 64x64 rounded-square sparkle badge — exact ai-coach.html */}
                 <View style={styles.sparkleBadge}>
-                  <SparkleCoachIcon size={30} color={skyColors.primaryBlue} />
+                  <SparkleCoachIcon size={28} color={skyColors.primaryBlue} />
                 </View>
 
-                <Text style={styles.heroHeading}>Meet {firstName}, your height coach.</Text>
-                <Text style={styles.heroSub}>
-                  Ask me anything about height, growth, or your journey!
+                <Text style={styles.greetingTitle}>
+                  {userFirstName ? `Hi, ${userFirstName}` : `Hi, I'm ${coachName}`}
+                </Text>
+                <Text style={styles.greetingSub}>
+                  How can I help your height journey today?
                 </Text>
 
-                {/* Live Dynamic Plan Quota Summary */}
                 <TouchableOpacity
                   onPress={() => {
                     haptics.selection();
@@ -278,35 +293,13 @@ export default function AICoachScreen({
                   </Text>
                 </TouchableOpacity>
 
-                {/* 4 Predefined Quick-Chat Questions with right-arrow → — exact ai-coach.html */}
-                <View style={styles.promptList}>
-                  {promptChips.map((prompt, idx) => (
-                    <Animated.View
-                      key={prompt}
-                      entering={reduceMotion ? undefined : choreography.card(idx)}
-                      style={{ width: '100%' }}
-                    >
-                      <TouchableOpacity
-                        activeOpacity={0.82}
-                        onPress={() => handleSend(prompt)}
-                        style={styles.promptBtn}
-                        accessibilityRole="button"
-                      >
-                        <Text style={styles.promptText}>{prompt}</Text>
-                        <ArrowRight size={16} color={skyColors.primaryBlue} strokeWidth={2.4} />
-                      </TouchableOpacity>
-                    </Animated.View>
-                  ))}
-                </View>
-
                 <Text style={styles.coachNote}>Educational guidance • Not medical advice</Text>
               </Animated.View>
             ) : (
               <View style={styles.thread}>
-                {/* Subtle compact usage chip at top of active conversation */}
                 <TouchableOpacity
                   onPress={() => router.push('/membership')}
-                  style={[styles.planUsagePill, { alignSelf: 'center', marginBottom: 4 }]}
+                  style={[styles.planUsagePill, { alignSelf: 'center', marginBottom: 6 }]}
                 >
                   <Text style={styles.planUsageText}>
                     {isUnlimited
@@ -315,96 +308,139 @@ export default function AICoachScreen({
                   </Text>
                 </TouchableOpacity>
 
-                {chatMessages.map((msg) => {
+                {visibleMessages.map((msg) => {
                   const isUser = msg.role === 'user';
+                  if (isUser) {
+                    return (
+                      <Animated.View
+                        key={msg.id}
+                        entering={reduceMotion ? undefined : FadeInUp.duration(220)}
+                        style={styles.userRow}
+                      >
+                        <View style={styles.userBubble}>
+                          <Text style={styles.userBubbleText}>{msg.text}</Text>
+                        </View>
+                      </Animated.View>
+                    );
+                  }
+
                   return (
                     <Animated.View
                       key={msg.id}
-                      entering={reduceMotion ? undefined : FadeInUp.duration(220)}
-                      style={[styles.bubble, isUser ? styles.userBubble : styles.aiBubble]}
+                      entering={reduceMotion ? undefined : FadeInUp.duration(240)}
+                      style={styles.aiRow}
                     >
-                      <Text style={[styles.bubbleText, isUser && styles.userBubbleText]}>
-                        {msg.text}
-                      </Text>
-                      {!isUser ? (
-                        <View style={styles.bubbleFooter}>
-                          <Text style={styles.citation} numberOfLines={1}>
-                            {msg.citation || 'Tallgrame Clinical AI'}
-                          </Text>
-                          <View style={styles.bubbleActions}>
+                      <View style={styles.aiAvatar}>
+                        <SparkleCoachIcon size={15} color={skyColors.primaryBlue} />
+                      </View>
+
+                      <View style={styles.aiBody}>
+                        <Text style={styles.aiText}>{msg.text}</Text>
+                        <View style={styles.aiFooter}>
+                          <View style={styles.aiActions}>
                             <TouchableOpacity
                               onPress={() => handleSpeak(msg.id, msg.text)}
+                              style={styles.actionIconBtn}
                               accessibilityRole="button"
                               accessibilityLabel="Listen"
                             >
                               {speakingId === msg.id ? (
-                                <VolumeX size={15} color={skyColors.primaryBlue} />
+                                <VolumeX size={16} color={skyColors.primaryBlue} />
                               ) : (
-                                <Volume2 size={15} color={skyColors.textSecondary} />
+                                <Volume2 size={16} color={skyColors.textSecondary} />
                               )}
                             </TouchableOpacity>
                             <TouchableOpacity
                               onPress={() => Share.share({ message: msg.text }).catch(() => {})}
+                              style={styles.actionIconBtn}
                               accessibilityRole="button"
                               accessibilityLabel="Share"
                             >
-                              <Share2 size={14} color={skyColors.textSecondary} />
+                              <Share2 size={15} color={skyColors.textSecondary} />
                             </TouchableOpacity>
                           </View>
+                          <Text style={styles.citation} numberOfLines={1}>
+                            {msg.citation || 'Tallgrame Clinical AI'}
+                          </Text>
                         </View>
-                      ) : null}
+                      </View>
                     </Animated.View>
                   );
                 })}
 
                 {sending ? (
-                  <View style={[styles.bubble, styles.aiBubble, { flexDirection: 'row', gap: 8, alignItems: 'center' }]}>
-                    <ActivityIndicator size="small" color={skyColors.primaryBlue} />
-                    <Text style={[styles.bubbleText, { color: skyColors.textSecondary }]}>
-                      {firstName} is thinking...
-                    </Text>
+                  <View style={styles.aiRow}>
+                    <View style={styles.aiAvatar}>
+                      <SparkleCoachIcon size={15} color={skyColors.primaryBlue} />
+                    </View>
+                    <View style={styles.thinkingRow}>
+                      <ActivityIndicator size="small" color={skyColors.primaryBlue} />
+                      <Text style={styles.thinkingText}>{coachName} is thinking...</Text>
+                    </View>
                   </View>
                 ) : null}
               </View>
             )}
           </ScrollView>
 
-          {/* Bottom Pill Composer — exact ai-coach.html */}
-          <View
-            style={[
-              styles.composerWrap,
-              {
-                paddingHorizontal: safeLayout.horizontalPadding,
-                paddingBottom: bottomClearance,
-              },
-            ]}
-          >
-            <View style={styles.composer}>
-              <TextInput
-                value={input}
-                onChangeText={setInput}
-                placeholder={`Ask ${firstName} anything...`}
-                placeholderTextColor={skyColors.textTertiary}
-                returnKeyType="send"
-                onSubmitEditing={() => handleSend()}
-                style={styles.input}
-              />
-              <TouchableOpacity
-                onPress={() => handleSend()}
-                disabled={sending || !input.trim()}
-                activeOpacity={0.85}
-                accessibilityRole="button"
-                accessibilityLabel="Send message"
-              >
-                <LinearGradient
-                  colors={['#2B9BF7', '#158DF2']}
-                  start={{ x: 0.5, y: 0 }}
-                  end={{ x: 0.5, y: 1 }}
-                  style={[styles.sendBtn, (!input.trim() || sending) && { opacity: 0.65 }]}
+          {/* Bottom Dock: Quick-Question Buttons Directly ABOVE Gemini Pill Composer */}
+          <View style={[styles.composerDock, { paddingBottom: bottomClearance }]}>
+            <ScrollView
+              horizontal
+              showsHorizontalScrollIndicator={false}
+              keyboardShouldPersistTaps="handled"
+              contentContainerStyle={[
+                styles.quickChipsRow,
+                { paddingHorizontal: safeLayout.horizontalPadding },
+              ]}
+            >
+              {promptChips.map((prompt) => (
+                <TouchableOpacity
+                  key={prompt}
+                  activeOpacity={0.78}
+                  disabled={sending}
+                  onPress={() => handleSend(prompt)}
+                  style={[styles.quickChip, sending && { opacity: 0.55 }]}
+                  accessibilityRole="button"
                 >
-                  <SendPlaneIcon color="#FFFFFF" />
-                </LinearGradient>
-              </TouchableOpacity>
+                  <Text style={styles.quickChipText} numberOfLines={1}>
+                    {prompt}
+                  </Text>
+                </TouchableOpacity>
+              ))}
+            </ScrollView>
+
+            <View style={{ paddingHorizontal: safeLayout.horizontalPadding }}>
+              <View style={styles.composer}>
+                <TextInput
+                  value={input}
+                  onChangeText={setInput}
+                  placeholder={`Ask ${coachName}`}
+                  placeholderTextColor={skyColors.textTertiary}
+                  multiline
+                  maxLength={500}
+                  returnKeyType="send"
+                  blurOnSubmit
+                  onSubmitEditing={() => handleSend()}
+                  style={styles.input}
+                />
+                <TouchableOpacity
+                  onPress={() => handleSend()}
+                  disabled={sending || !input.trim()}
+                  activeOpacity={0.85}
+                  accessibilityRole="button"
+                  accessibilityLabel="Send message"
+                >
+                  <LinearGradient
+                    colors={['#2B9BF7', '#158DF2']}
+                    start={{ x: 0.5, y: 0 }}
+                    end={{ x: 0.5, y: 1 }}
+                    style={[styles.sendBtn, (!input.trim() || sending) && { opacity: 0.5 }]}
+                  >
+                    <SendPlaneIcon color="#FFFFFF" />
+                  </LinearGradient>
+                </TouchableOpacity>
+              </View>
             </View>
           </View>
         </KeyboardAvoidingView>
@@ -421,9 +457,9 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'space-between',
     paddingTop: 6,
-    paddingBottom: 12,
+    paddingBottom: 10,
   },
-  leftSlot: { width: 70, alignItems: 'flex-start' },
+  leftSlot: { width: 72, alignItems: 'flex-start' },
   backBtn: {
     width: 36,
     height: 36,
@@ -434,15 +470,31 @@ const styles = StyleSheet.create({
     borderWidth: 1,
     borderColor: 'rgba(4, 30, 58, 0.06)',
   },
+  brandMini: {
+    width: 34,
+    height: 34,
+    borderRadius: 12,
+    backgroundColor: '#FFFFFF',
+    alignItems: 'center',
+    justifyContent: 'center',
+    borderWidth: 1,
+    borderColor: 'rgba(4, 30, 58, 0.06)',
+  },
+  titleCenter: { alignItems: 'center' },
   title: {
     fontFamily: skyFonts.extraBold,
-    fontSize: 18,
+    fontSize: 17,
     color: skyColors.textNavy,
     letterSpacing: -0.3,
-    textAlign: 'center',
+  },
+  titleSub: {
+    fontFamily: skyFonts.medium,
+    fontSize: 11,
+    color: skyColors.textTertiary,
+    marginTop: -1,
   },
   quotaPill: {
-    minWidth: 70,
+    minWidth: 72,
     backgroundColor: '#FFFFFF',
     paddingVertical: 6,
     paddingHorizontal: 11,
@@ -457,157 +509,229 @@ const styles = StyleSheet.create({
     elevation: 1,
   },
   quotaText: { fontFamily: skyFonts.bold, fontSize: 11.5, color: skyColors.primaryBlue },
-  scrollContent: { paddingBottom: 16, flexGrow: 1, width: '100%' },
-  emptyState: {
-    flex: 1,
+  scrollContent: { paddingTop: 8, paddingBottom: 18, flexGrow: 1, width: '100%' },
+  scrollContentCentered: { justifyContent: 'center' },
+  geminiHero: {
     alignItems: 'center',
     justifyContent: 'center',
-    paddingVertical: 18,
-    gap: 12,
-    width: '100%',
+    paddingVertical: 24,
+    paddingHorizontal: 12,
+    gap: 10,
   },
   sparkleBadge: {
-    width: 64,
-    height: 64,
-    borderRadius: 22,
+    width: 54,
+    height: 54,
+    borderRadius: 19,
     backgroundColor: '#FFFFFF',
     alignItems: 'center',
     justifyContent: 'center',
     borderWidth: 1,
     borderColor: 'rgba(4, 30, 58, 0.06)',
     shadowColor: '#041E3A',
-    shadowOffset: { width: 0, height: 8 },
-    shadowOpacity: 0.055,
-    shadowRadius: 22,
-    elevation: 3,
+    shadowOffset: { width: 0, height: 6 },
+    shadowOpacity: 0.05,
+    shadowRadius: 18,
+    elevation: 2,
     marginBottom: 4,
   },
-  heroHeading: {
+  greetingTitle: {
     fontFamily: skyFonts.extraBold,
-    fontSize: 24,
+    fontSize: 29,
     color: skyColors.textNavy,
     textAlign: 'center',
-    maxWidth: 265,
-    lineHeight: 29,
-    letterSpacing: -0.5,
+    letterSpacing: -0.7,
+    lineHeight: 34,
   },
-  heroSub: {
+  greetingSub: {
     fontFamily: skyFonts.medium,
-    fontSize: 14,
+    fontSize: 16,
     color: skyColors.textSecondary,
     textAlign: 'center',
-    maxWidth: 270,
-    lineHeight: 20,
+    maxWidth: 290,
+    lineHeight: 22,
   },
   planUsagePill: {
+    marginTop: 4,
     paddingHorizontal: 12,
     paddingVertical: 5,
     borderRadius: 999,
-    backgroundColor: '#EBF4FE',
+    backgroundColor: skyColors.surfaceTint,
     borderWidth: 1,
     borderColor: '#CFE4FC',
-    marginBottom: 4,
   },
   planUsageText: {
     fontFamily: skyFonts.semiBold,
     fontSize: 11,
     color: skyColors.primaryBlue,
   },
-  promptList: { width: '100%', gap: 10, marginTop: 4 },
-  promptBtn: {
-    width: '100%',
-    backgroundColor: '#FFFFFF',
-    borderRadius: 18,
-    paddingVertical: 14,
-    paddingHorizontal: 16,
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    gap: 10,
-    borderWidth: 1,
-    borderColor: 'rgba(4, 30, 58, 0.06)',
-    shadowColor: '#041E3A',
-    shadowOffset: { width: 0, height: 2 },
-    shadowOpacity: 0.035,
-    shadowRadius: 10,
-    elevation: 1,
-  },
-  promptText: {
-    flex: 1,
-    minWidth: 0,
-    fontFamily: skyFonts.semiBold,
-    fontSize: 14,
-    color: skyColors.textNavy,
-  },
   coachNote: {
     fontFamily: skyFonts.medium,
     fontSize: 11,
     color: skyColors.textTertiary,
-    marginTop: 4,
+    marginTop: 6,
     textAlign: 'center',
   },
-  thread: { gap: 10, paddingTop: 8, width: '100%' },
-  bubble: { borderRadius: 20, padding: 14, maxWidth: '88%' },
-  userBubble: { alignSelf: 'flex-end', backgroundColor: skyColors.primaryBlue },
-  aiBubble: {
-    alignSelf: 'flex-start',
+  thread: { gap: 18, paddingTop: 4, paddingBottom: 8, width: '100%' },
+  userRow: {
+    width: '100%',
+    alignItems: 'flex-end',
+  },
+  userBubble: {
+    maxWidth: '82%',
+    backgroundColor: skyColors.primaryBlue,
+    borderRadius: 22,
+    borderBottomRightRadius: 6,
+    paddingVertical: 11,
+    paddingHorizontal: 16,
+    shadowColor: skyColors.primaryBlue,
+    shadowOffset: { width: 0, height: 4 },
+    shadowOpacity: 0.16,
+    shadowRadius: 10,
+    elevation: 2,
+  },
+  userBubbleText: {
+    fontFamily: skyFonts.medium,
+    fontSize: 14.5,
+    lineHeight: 21,
+    color: '#FFFFFF',
+  },
+  aiRow: {
+    width: '100%',
+    flexDirection: 'row',
+    alignItems: 'flex-start',
+    gap: 10,
+  },
+  aiAvatar: {
+    width: 28,
+    height: 28,
+    borderRadius: 14,
     backgroundColor: '#FFFFFF',
     borderWidth: 1,
     borderColor: 'rgba(4, 30, 58, 0.06)',
+    alignItems: 'center',
+    justifyContent: 'center',
+    marginTop: 2,
+  },
+  aiBody: {
+    flex: 1,
+    minWidth: 0,
+    gap: 8,
+  },
+  aiText: {
+    fontFamily: skyFonts.regular,
+    fontSize: 15,
+    lineHeight: 23,
+    color: skyColors.textNavy,
+  },
+  aiFooter: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: 10,
+    paddingTop: 2,
+  },
+  aiActions: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+  },
+  actionIconBtn: {
+    width: 30,
+    height: 30,
+    borderRadius: 15,
+    backgroundColor: 'rgba(255, 255, 255, 0.85)',
+    borderWidth: 1,
+    borderColor: 'rgba(4, 30, 58, 0.05)',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  citation: {
+    flex: 1,
+    minWidth: 0,
+    textAlign: 'right',
+    fontFamily: skyFonts.medium,
+    fontSize: 10.5,
+    color: skyColors.textTertiary,
+  },
+  thinkingRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+    paddingTop: 5,
+  },
+  thinkingText: {
+    fontFamily: skyFonts.medium,
+    fontSize: 14,
+    color: skyColors.textSecondary,
+  },
+  composerDock: {
+    width: '100%',
+    gap: 10,
+    paddingTop: 6,
+  },
+  quickChipsRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+    paddingVertical: 2,
+  },
+  quickChip: {
+    backgroundColor: '#FFFFFF',
+    borderWidth: 1,
+    borderColor: skyColors.borderInput,
+    borderRadius: 999,
+    paddingVertical: 9,
+    paddingHorizontal: 14,
     shadowColor: '#041E3A',
     shadowOffset: { width: 0, height: 2 },
-    shadowOpacity: 0.04,
+    shadowOpacity: 0.03,
     shadowRadius: 8,
     elevation: 1,
   },
-  bubbleText: { fontFamily: skyFonts.medium, fontSize: 14, color: skyColors.textNavy, lineHeight: 20 },
-  userBubbleText: { color: '#FFFFFF' },
-  bubbleFooter: {
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    alignItems: 'center',
-    marginTop: 8,
-    gap: 10,
+  quickChipText: {
+    fontFamily: skyFonts.semiBold,
+    fontSize: 12.5,
+    color: skyColors.textNavy,
   },
-  citation: { flex: 1, minWidth: 0, fontFamily: skyFonts.medium, fontSize: 11, color: skyColors.textTertiary },
-  bubbleActions: { flexDirection: 'row', gap: 12 },
-  composerWrap: { paddingTop: 8, width: '100%' },
   composer: {
     width: '100%',
     flexDirection: 'row',
-    alignItems: 'center',
+    alignItems: 'flex-end',
     backgroundColor: '#FFFFFF',
-    borderRadius: 999,
+    borderRadius: 28,
     paddingLeft: 18,
     paddingRight: 6,
     paddingVertical: 6,
     borderWidth: 1,
-    borderColor: 'rgba(4, 30, 58, 0.06)',
+    borderColor: 'rgba(4, 30, 58, 0.08)',
     shadowColor: '#041E3A',
     shadowOffset: { width: 0, height: 8 },
-    shadowOpacity: 0.05,
+    shadowOpacity: 0.06,
     shadowRadius: 22,
-    elevation: 3,
+    elevation: 4,
     gap: 10,
   },
   input: {
     flex: 1,
     minWidth: 0,
+    maxHeight: 110,
     fontFamily: skyFonts.medium,
-    fontSize: 14.5,
+    fontSize: 15,
     color: skyColors.textNavy,
-    paddingVertical: 8,
+    paddingTop: Platform.OS === 'ios' ? 9 : 8,
+    paddingBottom: Platform.OS === 'ios' ? 9 : 8,
   },
   sendBtn: {
-    width: 42,
-    height: 42,
-    borderRadius: 21,
+    width: 40,
+    height: 40,
+    borderRadius: 20,
     alignItems: 'center',
     justifyContent: 'center',
+    marginBottom: 1,
     shadowColor: skyColors.primaryBlue,
-    shadowOffset: { width: 0, height: 6 },
-    shadowOpacity: 0.28,
-    shadowRadius: 12,
-    elevation: 4,
+    shadowOffset: { width: 0, height: 5 },
+    shadowOpacity: 0.26,
+    shadowRadius: 10,
+    elevation: 3,
   },
 });

@@ -13,6 +13,7 @@ import {
   Outfit_800ExtraBold,
 } from '@expo-google-fonts/outfit';
 import { useAppStore } from '../lib/store';
+import { useAuthStore } from '../store/authStore';
 
 SplashScreen.preventAutoHideAsync().catch(() => {});
 import {
@@ -39,6 +40,9 @@ export default function RootLayout() {
   }, [fontsLoaded, fontError]);
 
   useEffect(() => {
+    // Hydrate Supabase auth session & listen for refreshes globally
+    useAuthStore.getState().initialize().catch(() => {});
+
     // Fetch live content from connected Supabase backend on app mount
     fetchLiveContent().catch(() => {});
 

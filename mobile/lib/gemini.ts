@@ -10,6 +10,109 @@ export function getServerApiBaseUrl(): string {
   return API_BASE_URL ? API_BASE_URL.replace(/\/$/, '') : '';
 }
 
+/**
+ * Resolves a valid, non-expired Supabase access token for server proxy calls.
+ * Checks live Supabase session, auth store cache, and refreshes if missing/near-expiry.
+ */
+async function resolveValidAccessToken(forceRefresh = false): Promise<string | null> {
+  const nowSec = Math.floor(Date.now() / 1000);
+
+  // 1. Check existing Supabase session (AsyncStorage-backed)
+  if (!forceRefresh) {
+    try {
+      const { data: sessData } = await supabase.auth.getSession();
+      const session = sessData?.session;
+      const token = session?.access_token;
+      const expiresAt = typeof session?.expires_at === 'number' ? session.expires_at : null;
+      if (token && (!expiresAt || expiresAt > nowSec + 30)) {
+        return token;
+      }
+    } catch {
+      // Fall through to auth store / refresh
+    }
+
+    // 2. Fallback to in-memory authStore session (covers post-login race before storage flush)
+    try {
+      const { useAuthStore } = require('../store/authStore');
+      const memSession = useAuthStore?.getState?.()?.session;
+      const memToken = memSession?.access_token;
+      const memExp = typeof memSession?.expires_at === 'number' ? memSession.expires_at : null;
+      if (memToken && (!memExp || memExp > nowSec + 30)) {
+        return memToken;
+      }
+    } catch {
+      // Ignore if authStore unavailable in isolated tests
+    }
+  }
+
+  // 3. Refresh session when token is missing, expired, or server returned 401
+  if (typeof supabase.auth.refreshSession === 'function') {
+    try {
+      const { data: refreshed } = await supabase.auth.refreshSession();
+      const refreshedToken = refreshed?.session?.access_token;
+      if (refreshedToken) {
+        try {
+          const { useAuthStore } = require('../store/authStore');
+          if (refreshed.session) {
+            useAuthStore?.setState?.({
+              session: refreshed.session,
+              user: refreshed.session.user ?? null,
+            });
+          }
+        } catch {
+          // Ignore store sync failure
+        }
+        return refreshedToken;
+      }
+    } catch {
+      // Fall through to null
+    }
+  }
+
+  // 4. Final fallback: return whatever access_token exists so server can validate it
+  try {
+    const { data: sessData } = await supabase.auth.getSession();
+    if (sessData?.session?.access_token) return sessData.session.access_token;
+  } catch {
+    // Ignore
+  }
+
+  return null;
+}
+
+async function fetchGeminiProxy(
+  baseUrl: string,
+  payload: Record<string, unknown>
+): Promise<{ response?: Response; missingToken?: boolean }> {
+  let token = await resolveValidAccessToken(false);
+  if (!token) {
+    return { missingToken: true };
+  }
+
+  const doPost = (bearer: string) =>
+    fetch(`${baseUrl}/api/gemini`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${bearer}`,
+      },
+      body: JSON.stringify(payload),
+    });
+
+  let res = await doPost(token);
+
+  // If the server rejected an expired/stale JWT, refresh once and retry transparently
+  if (res.status === 401) {
+    const refreshedToken = await resolveValidAccessToken(true);
+    if (refreshedToken && refreshedToken !== token) {
+      token = refreshedToken;
+      res = await doPost(refreshedToken);
+    }
+  }
+
+  return { response: res };
+}
+
 export const GEMINI_SYSTEM_INSTRUCTION = `You are the Tallgrame Clinical Growth Advisor. You provide honest, peer-reviewed pediatric growth and spinal biomechanics guidance.
 Guardrails:
 1. Never promise impossible height gains beyond epiphyseal biology.
@@ -41,28 +144,27 @@ export async function queryGeminiAdvisor(
   }
 
   try {
-    const { data: sess } = await supabase.auth.getSession();
-    const token = sess?.session?.access_token;
-    if (!token) {
+    const { response: res, missingToken } = await fetchGeminiProxy(baseUrl, {
+      action: 'chat',
+      query: userQuery,
+      userProfile,
+    });
+
+    if (missingToken || !res) {
       return {
-        text: 'Please sign in to your account to use the AI Coach.',
-        citation: 'Authentication Required',
+        text: 'Your sign-in session could not be verified. Please verify your email or sign out and sign back in to use AI Coach.',
+        citation: 'Session Expired',
         error: true,
       };
     }
 
-    const res = await fetch(`${baseUrl}/api/gemini`, {
-      method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-        Authorization: `Bearer ${token}`,
-      },
-      body: JSON.stringify({
-        action: 'chat',
-        query: userQuery,
-        userProfile,
-      }),
-    });
+    if (res.status === 401) {
+      return {
+        text: 'Your sign-in session has expired. Please sign out and sign back in to continue chatting with AI Coach.',
+        citation: 'Session Expired',
+        error: true,
+      };
+    }
 
     if (res.status === 429) {
       const errJson = await res.json().catch(() => ({}));
@@ -84,7 +186,7 @@ export async function queryGeminiAdvisor(
 
     const data = await res.json();
     if (data?.text) {
-      return { text: data.text, citation: data.citation || 'Ref: GoTall Clinical AI' };
+      return { text: data.text, citation: data.citation || 'Ref: Tallgrame Clinical AI' };
     }
 
     return {
@@ -181,27 +283,18 @@ export async function estimateMealMacros(foodName: string): Promise<EstimatedMea
   }
 
   try {
-    const { data: sess } = await supabase.auth.getSession();
-    const token = sess?.session?.access_token;
-    if (!token) {
+    const { response: res, missingToken } = await fetchGeminiProxy(baseUrl, {
+      action: 'estimate-meal',
+      foodName: foodName.trim(),
+    });
+
+    if (missingToken || !res) {
       return {
         ...defaultFallback,
-        highlight: 'Sign in required for server AI — review values manually',
+        highlight: 'Sign in session missing — review values manually',
         serverUnavailable: true,
       };
     }
-
-    const res = await fetch(`${baseUrl}/api/gemini`, {
-      method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-        Authorization: `Bearer ${token}`,
-      },
-      body: JSON.stringify({
-        action: 'estimate-meal',
-        foodName: foodName.trim(),
-      }),
-    });
 
     if (res.status === 429) {
       return {
@@ -240,21 +333,11 @@ export async function classifyArchetypeViaServer(diagnostic: Record<string, unkn
   const baseUrl = getServerApiBaseUrl();
   if (!baseUrl || !isSupabaseConfigured()) return null;
   try {
-    const { data: sess } = await supabase.auth.getSession();
-    const token = sess?.session?.access_token;
-    if (!token) return null;
-    const res = await fetch(`${baseUrl}/api/gemini`, {
-      method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-        Authorization: `Bearer ${token}`,
-      },
-      body: JSON.stringify({
-        action: 'classify-archetype',
-        diagnostic,
-      }),
+    const { response: res, missingToken } = await fetchGeminiProxy(baseUrl, {
+      action: 'classify-archetype',
+      diagnostic,
     });
-    if (!res.ok) return null;
+    if (missingToken || !res || !res.ok) return null;
     const data = await res.json();
     return data?.classification || null;
   } catch {
